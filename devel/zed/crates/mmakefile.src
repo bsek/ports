@@ -1,0 +1,144 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros-contrib.cfg
+-include $(SRCDIR)/tools/crosstools/rust.cfg
+-include $(SRCDIR)/contrib/development/rust/contrib-rust.cfg
+
+# The crates.io crates Zed's Cargo.lock needs that the core and contrib stores
+# do not have, or have in other versions: unpacked and patched into the shared
+# store, and named in zed-crates.toml, which Zed's cargo run reads after the
+# stores' configs (the last one wins).
+
+#MM ports-devel-zed-crates : \
+#MM     ports-devel-zed-crates-rustix \
+#MM     ports-devel-zed-crates-memmap2 \
+#MM     ports-devel-zed-crates-ctor \
+#MM     ports-devel-zed-crates-inventory \
+#MM     ports-devel-zed-crates-backtrace \
+#MM     ports-devel-zed-crates-tempfile \
+#MM     ports-devel-zed-crates-url \
+#MM     ports-devel-zed-crates-async-tar \
+#MM     ports-devel-zed-crates-openssl-probe \
+#MM     ports-devel-zed-crates-target-lexicon \
+#MM     ports-devel-zed-crates-stacker \
+#MM     ports-devel-zed-crates-aws-lc-sys \
+#MM     ports-devel-zed-crates-libsqlite3-sys \
+#MM     ports-devel-zed-crates-mio \
+#MM     ports-devel-zed-crates-tokio \
+#MM     ports-devel-zed-crates-wasmtime \
+#MM     ports-devel-zed-crates-wasmtime-internal-fiber \
+#MM     ports-devel-zed-crates-wasmtime-wasi \
+#MM     ports-devel-zed-crates-cap-primitives \
+#MM     ports-devel-zed-crates-wgpu \
+#MM     ports-devel-zed-crates-wgpu-core \
+#MM     ports-devel-zed-crates-wgpu-hal \
+#MM     ports-devel-zed-crates-wgpu-core-deps-linux-android-bsd \
+#MM     ports-devel-zed-crates-config
+ports-devel-zed-crates :
+	@$(NOP)
+
+%rust_crate mmake=ports-devel-zed-crates-rustix crate=rustix version=1.1.6 \
+    patch=rustix-1.1.6-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-memmap2 crate=memmap2 version=0.9.10 \
+    patch=memmap2-0.9.10-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-ctor crate=ctor version=1.0.12 \
+    patch=ctor-1.0.12-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-inventory crate=inventory version=0.3.24 \
+    patch=inventory-0.3.24-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-backtrace crate=backtrace version=0.3.76 \
+    patch=backtrace-0.3.76-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-tempfile crate=tempfile version=3.27.0 \
+    patch=tempfile-3.27.0-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-url crate=url version=2.5.9 \
+    patch=url-2.5.9-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-async-tar crate=async-tar version=0.7.0 \
+    patch=async-tar-0.7.0-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-openssl-probe crate=openssl-probe version=0.2.1 \
+    patch=openssl-probe-0.2.1-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-target-lexicon crate=target-lexicon version=0.13.5 \
+    patch=target-lexicon-0.13.5-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-stacker crate=stacker version=0.1.25 \
+    patch=stacker-0.1.25-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-aws-lc-sys crate=aws-lc-sys version=0.47.0 \
+    patch=aws-lc-sys-0.47.0-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-libsqlite3-sys crate=libsqlite3-sys version=0.30.1 \
+    patch=libsqlite3-sys-0.30.1-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-mio crate=mio version=1.2.5 \
+    patch=mio-1.2.5-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-tokio crate=tokio version=1.54.1 \
+    patch=tokio-1.54.1-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-wasmtime crate=wasmtime version=48.0.10 \
+    patch=wasmtime-48.0.10-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-wasmtime-internal-fiber crate=wasmtime-internal-fiber version=48.0.10 \
+    patch=wasmtime-internal-fiber-48.0.10-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-wasmtime-wasi crate=wasmtime-wasi version=48.0.10 \
+    patch=wasmtime-wasi-48.0.10-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-cap-primitives crate=cap-primitives version=4.0.3 \
+    patch=cap-primitives-4.0.3-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-wgpu crate=wgpu version=31.0.1 \
+    patch=wgpu-31.0.1-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-wgpu-core crate=wgpu-core version=31.0.1 \
+    patch=wgpu-core-31.0.1-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-wgpu-hal crate=wgpu-hal version=31.0.1 \
+    patch=wgpu-hal-31.0.1-aros.diff
+%rust_crate mmake=ports-devel-zed-crates-wgpu-core-deps-linux-android-bsd crate=wgpu-core-deps-linux-android-bsd version=31.0.1 \
+    patch=wgpu-core-deps-linux-android-bsd-31.0.1-aros.diff
+
+# %fetch patches a tree once: start afresh when a diff is newer.
+#MM- ports-devel-zed-crates-rustix : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-memmap2 : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-ctor : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-inventory : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-backtrace : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-tempfile : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-url : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-async-tar : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-openssl-probe : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-target-lexicon : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-stacker : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-aws-lc-sys : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-libsqlite3-sys : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-mio : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-tokio : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-wasmtime : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-wasmtime-internal-fiber : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-wasmtime-wasi : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-cap-primitives : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-wgpu : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-wgpu-core : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-wgpu-hal : ports-devel-zed-crates-refresh
+#MM- ports-devel-zed-crates-wgpu-core-deps-linux-android-bsd : ports-devel-zed-crates-refresh
+
+#MM
+ports-devel-zed-crates-refresh :
+	@for d in $(SRCDIR)/$(CURDIR)/*-aros.diff ; do \
+	    f=$${d##*/} ; c=$${f%-aros.diff} ; \
+	    $(call RUST_REFRESH,$(RUST_CRATESDIR),$$c.crate,$$c,$$f) ; \
+	done
+
+%rust_patches_config mmake=ports-devel-zed-crates-config file=$(GENDIR)/$(CURDIR)/zed-crates.toml \
+    patches="rustix=$(RUST_CRATESDIR)/rustix-1.1.6 \
+        memmap2=$(RUST_CRATESDIR)/memmap2-0.9.10 \
+        ctor=$(RUST_CRATESDIR)/ctor-1.0.12 \
+        inventory=$(RUST_CRATESDIR)/inventory-0.3.24 \
+        backtrace=$(RUST_CRATESDIR)/backtrace-0.3.76 \
+        tempfile=$(RUST_CRATESDIR)/tempfile-3.27.0 \
+        url=$(RUST_CRATESDIR)/url-2.5.9 \
+        async-tar=$(RUST_CRATESDIR)/async-tar-0.7.0 \
+        openssl-probe=$(RUST_CRATESDIR)/openssl-probe-0.2.1 \
+        target-lexicon=$(RUST_CRATESDIR)/target-lexicon-0.13.5 \
+        stacker=$(RUST_CRATESDIR)/stacker-0.1.25 \
+        aws-lc-sys=$(RUST_CRATESDIR)/aws-lc-sys-0.47.0 \
+        libsqlite3-sys=$(RUST_CRATESDIR)/libsqlite3-sys-0.30.1 \
+        mio=$(RUST_CRATESDIR)/mio-1.2.5 \
+        tokio=$(RUST_CRATESDIR)/tokio-1.54.1 \
+        wasmtime=$(RUST_CRATESDIR)/wasmtime-48.0.10 \
+        wasmtime-internal-fiber=$(RUST_CRATESDIR)/wasmtime-internal-fiber-48.0.10 \
+        wasmtime-wasi=$(RUST_CRATESDIR)/wasmtime-wasi-48.0.10 \
+        cap-primitives=$(RUST_CRATESDIR)/cap-primitives-4.0.3 \
+        wgpu=$(RUST_CRATESDIR)/wgpu-31.0.1 \
+        wgpu-core=$(RUST_CRATESDIR)/wgpu-core-31.0.1 \
+        wgpu-hal=$(RUST_CRATESDIR)/wgpu-hal-31.0.1 \
+        wgpu-core-deps-linux-android-bsd=$(RUST_CRATESDIR)/wgpu-core-deps-linux-android-bsd-31.0.1"
+
+%common

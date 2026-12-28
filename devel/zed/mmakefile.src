@@ -1,0 +1,199 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros-contrib.cfg
+-include $(SRCDIR)/tools/crosstools/rust.cfg
+-include $(SRCDIR)/contrib/development/rust/contrib-rust.cfg
+
+# Zed (https://zed.dev), a code editor written in Rust, built with cargo and
+# the AROS Rust crosstool. Zed and the repositories it takes from git are
+# fetched at the commits its Cargo.lock names and patched with the diffs here;
+# the crates come from the core and contrib stores and from crates/.
+# A full build takes long and needs about 8 GB. See README.md.
+
+#MM- ports-devel : ports-devel-zed-$(TARGET_RUST)-$(AROS_TARGET_CPU)
+#MM- ports-devel-zed-yes-aarch64 : ports-devel-zed
+
+#MM ports-devel-zed : includes linklibs tools-crosstools-rust workbench-libs-egl \
+#MM     rust-crates-config contrib-rust-crates-config \
+#MM     ports-devel-zed-crates ports-devel-zed-fetch
+
+# Without the parts of AROS it needs
+#MM ports-devel-zed-quick : ports-devel-zed-crates ports-devel-zed-fetch
+
+#MM- ports-devel-zed-fetch : ports-devel-zed-fetch-zed ports-devel-zed-fetch-gpui \
+#MM     ports-devel-zed-fetch-notify ports-devel-zed-fetch-alacritty \
+#MM     ports-devel-zed-fetch-async-process
+
+ZED_VERSION             := 1.34.0
+ZED_COMMIT              := 94963a084a8d8af389f44932d9ae0f967212548b
+ZED_GPUI_COMMIT         := ae352876787d0f3ec39592b7ba8fc6186eb4700e
+ZED_NOTIFY_COMMIT       := d842f16b2716bd60f09caf3ae3a894237ab38f54
+ZED_ALACRITTY_COMMIT    := 4c129667ce56611becdc82de6e28218c80e2e88f
+ZED_ASYNCPROCESS_COMMIT := 38a7dba2fd347920788adf3d7b69e87b393af757
+
+ZED_ORIGIN     := https://github.com/zed-industries
+ZED_SOURCEDIR  := $(PORTSSOURCEDIR)/zed
+ZED_PORTDIR    := $(PORTSDIR)/zed
+ZED_SRCDIR     := $(ZED_PORTDIR)/zed-$(ZED_COMMIT)
+ZED_GPUIDIR    := $(ZED_PORTDIR)/gpui-$(ZED_GPUI_COMMIT)
+ZED_FONTS      := $(ZED_GPUIDIR)/crates/gpui_aros/assets/fonts
+ZED_GENDIR     := $(GENDIR)/$(CURDIR)
+ZED_CONFIG     := $(ZED_GENDIR)/cargo-aros.toml
+ZED_CRATES     := $(ZED_GENDIR)/crates/zed-crates.toml
+ZED_RUSTC      := $(ZED_GENDIR)/rustc-wrapper
+ZED_LINKER     := $(ZED_GENDIR)/zed-aros-cc
+ZED_BINARY     := $(ZED_GENDIR)/target/$(RUST_TARGET_TRIPLE)/release/zed
+ZED_TARGETDIR  := $(AROS_CONTRIB)/$(AROS_DIR_DEVELOPER)/Zed
+ZED_TRIPLE     := $(subst -,_,$(RUST_TARGET_TRIPLE))
+ZED_CARGO      := $(CONTRIB_RUST_CARGO) --config $(ZED_CRATES) --config $(ZED_CONFIG)
+ZED_CARGO_DONE := $(RUST_CARGO_HOME)/.zed-$(ZED_COMMIT)-fetched
+
+## Sources ###
+
+%fetch mmake=ports-devel-zed-fetch-zed archive=$(ZED_COMMIT) suffixes="tar.gz" \
+    archive_origins=$(ZED_ORIGIN)/zed/archive location=$(ZED_SOURCEDIR) destination=$(ZED_PORTDIR) \
+    patches_specs=zed-94963a084a8d-aros.diff:zed-$(ZED_COMMIT):-p1
+%fetch mmake=ports-devel-zed-fetch-gpui archive=$(ZED_GPUI_COMMIT) suffixes="tar.gz" \
+    archive_origins=$(ZED_ORIGIN)/gpui/archive location=$(ZED_SOURCEDIR) destination=$(ZED_PORTDIR) \
+    patches_specs=gpui-ae352876787d-aros.diff:gpui-$(ZED_GPUI_COMMIT):-p1
+%fetch mmake=ports-devel-zed-fetch-notify archive=$(ZED_NOTIFY_COMMIT) suffixes="tar.gz" \
+    archive_origins=$(ZED_ORIGIN)/notify/archive location=$(ZED_SOURCEDIR) destination=$(ZED_PORTDIR) \
+    patches_specs=notify-d842f16b2716-aros.diff:notify-$(ZED_NOTIFY_COMMIT):-p1
+%fetch mmake=ports-devel-zed-fetch-alacritty archive=$(ZED_ALACRITTY_COMMIT) suffixes="tar.gz" \
+    archive_origins=$(ZED_ORIGIN)/alacritty/archive location=$(ZED_SOURCEDIR) destination=$(ZED_PORTDIR) \
+    patches_specs=alacritty-4c129667ce56-aros.diff:alacritty-$(ZED_ALACRITTY_COMMIT):-p1
+%fetch mmake=ports-devel-zed-fetch-async-process archive=$(ZED_ASYNCPROCESS_COMMIT) suffixes="tar.gz" \
+    archive_origins=$(ZED_ORIGIN)/async-process/archive location=$(ZED_SOURCEDIR) destination=$(ZED_PORTDIR) \
+    patches_specs=async-process-38a7dba2fd34-aros.diff:async-process-$(ZED_ASYNCPROCESS_COMMIT):-p1
+
+# %fetch patches a tree once: start afresh when a diff is newer.
+#MM- ports-devel-zed-fetch-zed : ports-devel-zed-refresh
+#MM- ports-devel-zed-fetch-gpui : ports-devel-zed-refresh
+#MM- ports-devel-zed-fetch-notify : ports-devel-zed-refresh
+#MM- ports-devel-zed-fetch-alacritty : ports-devel-zed-refresh
+#MM- ports-devel-zed-fetch-async-process : ports-devel-zed-refresh
+
+#MM
+ports-devel-zed-refresh :
+	@$(call RUST_REFRESH,$(ZED_PORTDIR),$(ZED_COMMIT).tar.gz,zed-$(ZED_COMMIT),zed-94963a084a8d-aros.diff)
+	@$(call RUST_REFRESH,$(ZED_PORTDIR),$(ZED_GPUI_COMMIT).tar.gz,gpui-$(ZED_GPUI_COMMIT),gpui-ae352876787d-aros.diff)
+	@$(call RUST_REFRESH,$(ZED_PORTDIR),$(ZED_NOTIFY_COMMIT).tar.gz,notify-$(ZED_NOTIFY_COMMIT),notify-d842f16b2716-aros.diff)
+	@$(call RUST_REFRESH,$(ZED_PORTDIR),$(ZED_ALACRITTY_COMMIT).tar.gz,alacritty-$(ZED_ALACRITTY_COMMIT),alacritty-4c129667ce56-aros.diff)
+	@$(call RUST_REFRESH,$(ZED_PORTDIR),$(ZED_ASYNCPROCESS_COMMIT).tar.gz,async-process-$(ZED_ASYNCPROCESS_COMMIT),async-process-38a7dba2fd34-aros.diff)
+
+## Build tools ###
+
+# Zed needs Rust 1.100 for two std methods that 1.98 has as unstable features.
+$(ZED_RUSTC) : $(TOP)/$(CURDIR)/mmakefile
+	%mkdirs_q $(ZED_GENDIR)
+	@$(ECHO) "Writing    $(subst $(TOP)/,,$@)"
+	@( \
+	    $(ECHO) '#!/bin/sh' ; \
+	    $(ECHO) 'case "$$CARGO_MANIFEST_DIR/" in' ; \
+	    $(ECHO) '$(ZED_SRCDIR)/*|$(ZED_GPUIDIR)/*)' ; \
+	    $(ECHO) '    export RUSTC_BOOTSTRAP=1' ; \
+	    $(ECHO) '    exec "$$@" "-Zcrate-attr=feature(trim_prefix_suffix)" "-Zcrate-attr=feature(drop_guard)" ;;' ; \
+	    $(ECHO) 'esac' ; \
+	    $(ECHO) 'exec "$$@"' ; \
+	) > $@
+	@chmod +x $@
+
+# With this tree's SDK and collect-aros. rustc ends its options with
+# --no-gc-sections for AROS; without unused code and symbols Zed is less than
+# half the size.
+$(ZED_LINKER) : $(TOP)/$(CURDIR)/mmakefile
+	%mkdirs_q $(ZED_GENDIR)
+	@$(ECHO) "Writing    $(subst $(TOP)/,,$@)"
+	@( \
+	    $(ECHO) '#!/bin/sh' ; \
+	    $(ECHO) 'PATH=$(TOOLDIR):$$PATH' ; \
+	    $(ECHO) 'exec $(lastword $(TARGET_CC)) $(TARGET_SYSROOT) "$$@" $(strip $(TARGET_ISA_CFLAGS)) -Wl,--gc-sections -Wl,-s' ; \
+	) > $@
+	@chmod +x $@
+
+# The crates of the GPUI repository, "name:directory"
+ZED_GPUI_CRATES := gpui:gpui gpui-macros:gpui_macros gpui_bench_metrics:bench_metrics \
+    gpui_derive_refineable:refineable/derive_refineable gpui_http_client:http_client \
+    gpui_platform:gpui_platform gpui_platform_apple:gpui_platform_apple gpui_platform_ios:gpui_platform_ios \
+    gpui_platform_linux:gpui_platform_linux gpui_platform_macos:gpui_platform_macos \
+    gpui_platform_web:gpui_platform_web gpui_platform_windows:gpui_platform_windows \
+    gpui_refineable:refineable gpui_renderer_d3d11:gpui_renderer_d3d11 gpui_renderer_metal:gpui_renderer_metal \
+    gpui_renderer_wgpu:gpui_renderer_wgpu gpui_scheduler:gpui_scheduler gpui_shared_string:gpui_shared_string \
+    gpui_sum_tree:sum_tree gpui_util:gpui_util
+
+# SQLite: no shared memory for a WAL. tree-sitter: include/endian.h.
+ZED_CFLAGS := -O2 -w -I$(SRCDIR)/$(CURDIR)/include -D_GNU_SOURCE -DHAVE_ENDIAN_H -Dasm=__asm__ \
+    -DSQLITE_OMIT_WAL=1 -DSQLITE_MAX_MMAP_SIZE=0 -DSQLITE_OMIT_LOAD_EXTENSION=1 -DOPENSSL_NO_SOCK
+
+$(ZED_CONFIG) : $(TOP)/$(CURDIR)/mmakefile
+	%mkdirs_q $(ZED_GENDIR)
+	@$(ECHO) "Writing    $(subst $(TOP)/,,$@)"
+	@( \
+	    $(ECHO) '[build]' ; \
+	    $(ECHO) 'target = "$(RUST_TARGET_TRIPLE)"' ; \
+	    $(ECHO) 'target-dir = "$(ZED_GENDIR)/target"' ; \
+	    $(ECHO) 'rustc = "$(TARGET_RUSTC)"' ; \
+	    $(ECHO) 'rustc-wrapper = "$(ZED_RUSTC)"' ; \
+	    $(ECHO) '' ; \
+	    $(ECHO) '[target.$(RUST_TARGET_TRIPLE)]' ; \
+	    $(ECHO) 'linker = "$(ZED_LINKER)"' ; \
+	    $(ECHO) 'rustflags = [' ; \
+	    for f in $(RUST_REMAP_FLAGS) ; do $(ECHO) "    \"$$f\"," ; done ; \
+	    $(ECHO) '    "-C", "link-arg=-lEGL"]' ; \
+	    $(ECHO) '' ; \
+	    $(ECHO) '[env]' ; \
+	    $(ECHO) 'AROS_SDK = "$(AROS_DEVELOPER)"' ; \
+	    $(ECHO) 'CC_$(ZED_TRIPLE) = "$(TARGET_RUST_LINKER)"' ; \
+	    $(ECHO) 'AR_$(ZED_TRIPLE) = "$(RUST_TARGET_AR)"' ; \
+	    $(ECHO) 'CFLAGS_$(ZED_TRIPLE) = "$(ZED_CFLAGS)"' ; \
+	    $(ECHO) 'ZED_COMMIT_SHA = "$(ZED_COMMIT)"' ; \
+	    $(ECHO) 'ZED_UPDATE_EXPLANATION = "Zed for AROS does not update itself."' ; \
+	    $(ECHO) '' ; \
+	    $(ECHO) '[profile.release]' ; \
+	    $(ECHO) 'lto = false' ; \
+	    $(ECHO) 'debug = 0' ; \
+	    $(ECHO) 'codegen-units = 16' ; \
+	    $(ECHO) '' ; \
+	    $(ECHO) '[patch.crates-io]' ; \
+	    $(ECHO) 'async-process = { path = "$(ZED_PORTDIR)/async-process-$(ZED_ASYNCPROCESS_COMMIT)" }' ; \
+	    $(ECHO) 'notify = { path = "$(ZED_PORTDIR)/notify-$(ZED_NOTIFY_COMMIT)/notify" }' ; \
+	    $(ECHO) 'notify-types = { path = "$(ZED_PORTDIR)/notify-$(ZED_NOTIFY_COMMIT)/notify-types" }' ; \
+	    $(ECHO) '' ; \
+	    $(ECHO) '[patch."$(ZED_ORIGIN)/alacritty"]' ; \
+	    $(ECHO) 'alacritty_terminal = { path = "$(ZED_PORTDIR)/alacritty-$(ZED_ALACRITTY_COMMIT)/alacritty_terminal" }' ; \
+	    $(ECHO) '' ; \
+	    $(ECHO) '[patch."$(ZED_ORIGIN)/gpui"]' ; \
+	    for c in $(ZED_GPUI_CRATES) ; do \
+	        $(ECHO) "$${c%%:*} = { path = \"$(ZED_GPUIDIR)/crates/$${c#*:}\" }" ; \
+	    done ; \
+	) > $@
+
+## Build ###
+
+# Crates built against another std are rejected: clear them when it changes.
+$(ZED_GENDIR)/.rust-std : $(RUST_TARGET_STD)
+	%mkdirs_q $(ZED_GENDIR)
+	@$(RM) $(ZED_GENDIR)/target
+	@$(TOUCH) $@
+
+# The one step that needs the network. Cargo.lock comes with the diff.
+$(ZED_CARGO_DONE) : $(SRCDIR)/$(CURDIR)/zed-94963a084a8d-aros.diff $(ZED_CONFIG) $(ZED_RUSTC)
+	@$(ECHO) "Fetching   Zed's crates into $(RUST_CARGO_HOME)"
+	@$(MKDIR) -p $(RUST_CARGO_HOME)
+	@cd $(ZED_SRCDIR) && $(ZED_CARGO) fetch --target $(RUST_TARGET_TRIPLE) --target $(RUST_HOST_TRIPLE)
+	@$(TOUCH) $@
+
+ports-devel-zed ports-devel-zed-quick : $(ZED_GENDIR)/.rust-std $(ZED_CARGO_DONE) $(ZED_LINKER)
+	@$(ECHO) "Building   Zed $(ZED_VERSION)"
+	@# The AROS backend's fonts are Zed's own
+	%mkdirs_q $(dir $(ZED_FONTS))
+	@$(TEST) -e $(ZED_FONTS) || ln -s $(ZED_SRCDIR)/assets/fonts $(ZED_FONTS)
+	@cd $(ZED_SRCDIR) && MAKEFLAGS= MFLAGS= $(ZED_CARGO) build --release --offline -p zed --bin zed
+	%mkdirs_q $(ZED_TARGETDIR)
+	@$(CP) $(ZED_BINARY) $(ZED_TARGETDIR)/Zed
+
+#MM
+ports-devel-zed-clean :
+	$(RM) $(ZED_GENDIR)/target $(ZED_CONFIG) $(ZED_RUSTC) $(ZED_LINKER)
+
+%common

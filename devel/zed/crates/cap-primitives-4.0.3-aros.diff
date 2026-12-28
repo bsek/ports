@@ -1,0 +1,36 @@
+--- a/src/rustix/fs/dir_utils.rs
++++ b/src/rustix/fs/dir_utils.rs
+@@ -145,6 +145,7 @@
+         target_os = "wasi",
+         target_os = "illumos",
+         target_os = "solaris",
++        target_os = "aros",
+     ))]
+     {
+         OFlags::empty()
+--- a/src/rustix/fs/metadata_ext.rs
++++ b/src/rustix/fs/metadata_ext.rs
+@@ -159,7 +159,11 @@
+                 } else {
+                     u64::try_from(stat.st_dev).unwrap()
+                 },
++                // AROS's ino_t is a signed 32-bit integer (<aros/types/ino_t.h>).
++                #[cfg(not(target_os = "aros"))]
+                 ino: stat.st_ino.into(),
++                #[cfg(target_os = "aros")]
++                ino: u64::from(stat.st_ino as u32),
+                 #[cfg(not(target_os = "wasi"))]
+                 mode: u32::from(stat.st_mode),
+                 nlink: u64::from(stat.st_nlink),
+--- a/src/rustix/fs/oflags.rs
++++ b/src/rustix/fs/oflags.rs
+@@ -31,7 +31,8 @@
+         target_os = "watchos",
+         target_os = "visionos",
+         target_os = "freebsd",
+-        target_os = "fuchsia"
++        target_os = "fuchsia",
++        target_os = "aros"
+     )))]
+     if options.rsync {
+         oflags |= OFlags::RSYNC;

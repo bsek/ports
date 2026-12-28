@@ -1,0 +1,33 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -162,10 +162,16 @@
+     target_os = "illumos",
+     target_os = "solaris",
+     target_os = "netbsd",
+-    target_os = "aix"
++    target_os = "aix",
++    target_os = "aros"
+ )))]
+ const CERTIFICATE_DIRS: &[&str] = &["/etc/ssl/certs"];
+ 
++// AROS keeps one bundle with the system preferences and no directory of
++// hashed certificates.
++#[cfg(target_os = "aros")]
++const CERTIFICATE_DIRS: &[&str] = &[];
++
+ #[cfg(target_os = "linux")]
+ const CERTIFICATE_FILE_NAMES: &[&str] = &[
+     "/etc/ssl/certs/ca-certificates.crt", // Debian, Ubuntu, Gentoo, Joyent SmartOS, etc.
+@@ -215,8 +221,12 @@
+     target_os = "illumos",
+     target_os = "android",
+     target_os = "haiku",
++    target_os = "aros",
+ )))]
+ const CERTIFICATE_FILE_NAMES: &[&str] = &["/etc/ssl/certs/ca-certificates.crt"];
++
++#[cfg(target_os = "aros")] // the bundle curl and OpenSSL use on AROS
++const CERTIFICATE_FILE_NAMES: &[&str] = &["ENV:SYS/Certificates/ca-bundle.crt"];
+ 
+ /// The OpenSSL environment variable to configure what certificate file to use.
+ pub const ENV_CERT_FILE: &str = "SSL_CERT_FILE";

@@ -1,0 +1,22 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -225,7 +225,7 @@
+ version = "31.0.0"
+ optional = true
+ 
+-[target.'cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "netbsd"))'.dependencies.wgpu-core-deps-linux-android-bsd]
++[target.'cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "netbsd", target_os = "aros"))'.dependencies.wgpu-core-deps-linux-android-bsd]
+ version = "31.0.0"
+ optional = true
+ 
+--- a/build.rs
++++ b/build.rs
+@@ -11,7 +11,7 @@
+         dx12: { all(target_os = "windows", feature = "dx12") },
+         webgl: { all(target_family = "wasm", not(target_os = "emscripten"), feature = "webgl") },
+         gles: { any(
+-            all(windows_linux_android, feature = "gles"), // Regular GLES
++            all(any(windows_linux_android, target_os = "aros"), feature = "gles"), // Regular GLES
+             all(webgl), // WebGL
+             all(target_os = "emscripten", feature = "gles"), // Emscripten GLES
+             all(target_vendor = "apple", feature = "angle") // ANGLE on Apple

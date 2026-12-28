@@ -1,0 +1,74 @@
+--- a/aws-lc/crypto/fipsmodule/cpucap/cpu_aarch64_linux.c
++++ b/aws-lc/crypto/fipsmodule/cpucap/cpu_aarch64_linux.c
+@@ -3,10 +3,17 @@
+ 
+ #include "internal.h"
+ 
+-#if defined(OPENSSL_AARCH64) && defined(OPENSSL_LINUX) && \
++// AROS has no getauxval(): no optional CPU features are reported.
++#if defined(OPENSSL_AARCH64) && (defined(OPENSSL_LINUX) || defined(__AROS__)) && \
+     !defined(OPENSSL_STATIC_ARMCAP)
+ 
++#if defined(__AROS__)
++#define AT_HWCAP 16
++#define AT_HWCAP2 26
++static unsigned long getauxval(unsigned long type) { (void)type; return 0; }
++#else
+ #include "cpu_getauxval_linux.h"
++#endif
+ 
+ #ifndef __STDC_FORMAT_MACROS
+ #define __STDC_FORMAT_MACROS
+@@ -121,4 +128,4 @@
+   OPENSSL_cpucap_initialized = 1;
+ }
+ 
+-#endif  // OPENSSL_AARCH64 && OPENSSL_LINUX && !OPENSSL_STATIC_ARMCAP
++#endif  // OPENSSL_AARCH64 && (OPENSSL_LINUX || __AROS__) && !OPENSSL_STATIC_ARMCAP
+--- a/aws-lc/crypto/rand_extra/internal.h
++++ b/aws-lc/crypto/rand_extra/internal.h
+@@ -13,7 +13,9 @@
+ #elif defined(OPENSSL_MACOS) || defined(OPENSSL_OPENBSD) || \
+     defined(OPENSSL_FREEBSD)  || defined(OPENSSL_NETBSD) || \
+     defined(OPENSSL_SOLARIS) || defined(OPENSSL_WASM) || \
++    defined(__AROS__) || \
+     (defined(OPENSSL_LINUX) && !defined(HAVE_LINUX_RANDOM_H))
++// AROS has getentropy() in its C library and no /dev/urandom.
+ #define OPENSSL_RAND_GETENTROPY
+ // OPENSSL_APPLE is always defined when OPENSSL_MACOS is defined, so this
+ // branch must come after the OPENSSL_MACOS branch above.
+--- a/aws-lc/include/openssl/thread.h
++++ b/aws-lc/include/openssl/thread.h
+@@ -25,7 +25,7 @@
+   void *handle;
+ } CRYPTO_MUTEX;
+ #elif !defined(__GLIBC__)
+-#if defined(OPENSSL_OPENBSD)
++#if defined(OPENSSL_OPENBSD) || defined(__AROS__)
+ #include <pthread.h>
+ #endif
+ typedef pthread_rwlock_t CRYPTO_MUTEX;
+--- a/aws-lc/third_party/s2n-bignum/s2n-bignum-to-be-imported/arm/aes/aes-xts-dec.S
++++ b/aws-lc/third_party/s2n-bignum/s2n-bignum-to-be-imported/arm/aes/aes-xts-dec.S
+@@ -65,6 +65,9 @@
+         umulh dst, src, dst __LF \
+         lsr   dst, dst, #6
+ 
++#if defined(__ELF__)
++.type S2N_BN_SYMBOL(aes_hw_xts_decrypt), %function
++#endif
+ S2N_BN_SYMBOL(aes_hw_xts_decrypt):
+         AARCH64_VALID_CALL_TARGET
+         sub sp, sp, #STACK_SIZE
+--- a/aws-lc/third_party/s2n-bignum/s2n-bignum-to-be-imported/arm/aes/aes-xts-enc.S
++++ b/aws-lc/third_party/s2n-bignum/s2n-bignum-to-be-imported/arm/aes/aes-xts-enc.S
+@@ -58,6 +58,9 @@
+         umulh dst, src, dst __LF \
+         lsr   dst, dst, #6
+ 
++#if defined(__ELF__)
++.type S2N_BN_SYMBOL(aes_hw_xts_encrypt), %function
++#endif
+ S2N_BN_SYMBOL(aes_hw_xts_encrypt):
+     AARCH64_VALID_CALL_TARGET
+ 

@@ -1,0 +1,334 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 6ee166e..850052f 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -23,14 +23,17 @@ tracing = { version = "0.1.40", default-features = false, optional = true }
+ 
+ [target.'cfg(unix)'.dependencies]
+ async-lock = "3.0.0"
+-async-signal = "0.2.3"
+ rustix = { version = "1.0", default-features = false, features = ["std", "fs", "process"] }
+ 
+-[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
++# AROS has no SIGCHLD.
++[target.'cfg(all(unix, not(target_os = "aros")))'.dependencies]
++async-signal = "0.2.3"
++
++[target.'cfg(any(windows, target_os = "linux", target_os = "aros"))'.dependencies]
+ async-channel = "2.0.0"
+ async-task = "4.7.0"
+ 
+-[target.'cfg(windows)'.dependencies]
++[target.'cfg(any(windows, target_os = "aros"))'.dependencies]
+ blocking = "1.0.0"
+ 
+ [lints.rust]
+diff --git a/src/lib.rs b/src/lib.rs
+index 94f8a5f..76e39e9 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -66,12 +66,12 @@ use std::sync::{Arc, Mutex, OnceLock};
+ use std::task::{Context, Poll};
+ use std::thread;
+ 
+-#[cfg(unix)]
++#[cfg(all(unix, not(target_os = "aros")))]
+ use async_io::Async;
+-#[cfg(unix)]
++#[cfg(all(unix, not(target_os = "aros")))]
+ use std::os::unix::io::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
+ 
+-#[cfg(windows)]
++#[cfg(any(windows, target_os = "aros"))]
+ use blocking::Unblock;
+ 
+ use futures_lite::{future, io, prelude::*};
+@@ -179,8 +179,9 @@ impl Reaper {
+     }
+ }
+ 
++// AROS cannot poll pipes.
+ cfg_if::cfg_if! {
+-    if #[cfg(windows)] {
++    if #[cfg(any(windows, target_os = "aros"))] {
+         // Wraps a sync I/O type into an async I/O type.
+         fn wrap<T>(io: T) -> io::Result<Unblock<T>> {
+             Ok(Unblock::new(io))
+@@ -490,8 +491,8 @@ impl fmt::Debug for Child {
+ /// previously blocked on input, it becomes unblocked after dropping.
+ #[derive(Debug)]
+ pub struct ChildStdin(
+-    #[cfg(windows)] Unblock<std::process::ChildStdin>,
+-    #[cfg(unix)] Async<std::process::ChildStdin>,
++    #[cfg(any(windows, target_os = "aros"))] Unblock<std::process::ChildStdin>,
++    #[cfg(all(unix, not(target_os = "aros")))] Async<std::process::ChildStdin>,
+ );
+ 
+ impl ChildStdin {
+@@ -515,7 +516,7 @@ impl ChildStdin {
+     /// ```
+     pub async fn into_stdio(self) -> io::Result<std::process::Stdio> {
+         cfg_if::cfg_if! {
+-            if #[cfg(windows)] {
++            if #[cfg(any(windows, target_os = "aros"))] {
+                 Ok(self.0.into_inner().await.into())
+             } else if #[cfg(unix)] {
+                 let child_stdin = self.0.into_inner()?;
+@@ -544,21 +545,21 @@ impl io::AsyncWrite for ChildStdin {
+     }
+ }
+ 
+-#[cfg(unix)]
++#[cfg(all(unix, not(target_os = "aros")))]
+ impl AsRawFd for ChildStdin {
+     fn as_raw_fd(&self) -> RawFd {
+         self.0.as_raw_fd()
+     }
+ }
+ 
+-#[cfg(unix)]
++#[cfg(all(unix, not(target_os = "aros")))]
+ impl AsFd for ChildStdin {
+     fn as_fd(&self) -> BorrowedFd<'_> {
+         self.0.as_fd()
+     }
+ }
+ 
+-#[cfg(unix)]
++#[cfg(all(unix, not(target_os = "aros")))]
+ impl TryFrom<ChildStdin> for OwnedFd {
+     type Error = io::Error;
+ 
+@@ -579,8 +580,8 @@ impl TryFrom<ChildStdin> for OwnedFd {
+ /// When a [`ChildStdout`] is dropped, the underlying handle gets closed.
+ #[derive(Debug)]
+ pub struct ChildStdout(
+-    #[cfg(windows)] Unblock<std::process::ChildStdout>,
+-    #[cfg(unix)] Async<std::process::ChildStdout>,
++    #[cfg(any(windows, target_os = "aros"))] Unblock<std::process::ChildStdout>,
++    #[cfg(all(unix, not(target_os = "aros")))] Async<std::process::ChildStdout>,
+ );
+ 
+ impl ChildStdout {
+@@ -607,7 +608,7 @@ impl ChildStdout {
+     /// ```
+     pub async fn into_stdio(self) -> io::Result<std::process::Stdio> {
+         cfg_if::cfg_if! {
+-            if #[cfg(windows)] {
++            if #[cfg(any(windows, target_os = "aros"))] {
+                 Ok(self.0.into_inner().await.into())
+             } else if #[cfg(unix)] {
+                 let child_stdout = self.0.into_inner()?;
+@@ -628,21 +629,21 @@ impl io::AsyncRead for ChildStdout {
+     }
+ }
+ 
+-#[cfg(unix)]
++#[cfg(all(unix, not(target_os = "aros")))]
+ impl AsRawFd for ChildStdout {
+     fn as_raw_fd(&self) -> RawFd {
+         self.0.as_raw_fd()
+     }
+ }
+ 
+-#[cfg(unix)]
++#[cfg(all(unix, not(target_os = "aros")))]
+ impl AsFd for ChildStdout {
+     fn as_fd(&self) -> BorrowedFd<'_> {
+         self.0.as_fd()
+     }
+ }
+ 
+-#[cfg(unix)]
++#[cfg(all(unix, not(target_os = "aros")))]
+ impl TryFrom<ChildStdout> for OwnedFd {
+     type Error = io::Error;
+ 
+@@ -656,8 +657,8 @@ impl TryFrom<ChildStdout> for OwnedFd {
+ /// When a [`ChildStderr`] is dropped, the underlying handle gets closed.
+ #[derive(Debug)]
+ pub struct ChildStderr(
+-    #[cfg(windows)] Unblock<std::process::ChildStderr>,
+-    #[cfg(unix)] Async<std::process::ChildStderr>,
++    #[cfg(any(windows, target_os = "aros"))] Unblock<std::process::ChildStderr>,
++    #[cfg(all(unix, not(target_os = "aros")))] Async<std::process::ChildStderr>,
+ );
+ 
+ impl ChildStderr {
+@@ -680,7 +681,7 @@ impl ChildStderr {
+     /// ```
+     pub async fn into_stdio(self) -> io::Result<std::process::Stdio> {
+         cfg_if::cfg_if! {
+-            if #[cfg(windows)] {
++            if #[cfg(any(windows, target_os = "aros"))] {
+                 Ok(self.0.into_inner().await.into())
+             } else if #[cfg(unix)] {
+                 let child_stderr = self.0.into_inner()?;
+@@ -701,21 +702,21 @@ impl io::AsyncRead for ChildStderr {
+     }
+ }
+ 
+-#[cfg(unix)]
++#[cfg(all(unix, not(target_os = "aros")))]
+ impl AsRawFd for ChildStderr {
+     fn as_raw_fd(&self) -> RawFd {
+         self.0.as_raw_fd()
+     }
+ }
+ 
+-#[cfg(unix)]
++#[cfg(all(unix, not(target_os = "aros")))]
+ impl AsFd for ChildStderr {
+     fn as_fd(&self) -> BorrowedFd<'_> {
+         self.0.as_fd()
+     }
+ }
+ 
+-#[cfg(unix)]
++#[cfg(all(unix, not(target_os = "aros")))]
+ impl TryFrom<ChildStderr> for OwnedFd {
+     type Error = io::Error;
+ 
+@@ -1228,7 +1229,7 @@ impl fmt::Debug for Command {
+ }
+ 
+ /// Moves `Fd` out of non-blocking mode.
+-#[cfg(unix)]
++#[cfg(all(unix, not(target_os = "aros")))]
+ fn blocking_fd(fd: rustix::fd::BorrowedFd<'_>) -> io::Result<()> {
+     cfg_if::cfg_if! {
+         // ioctl(FIONBIO) sets the flag atomically, but we use this only on Linux
+diff --git a/src/reaper/mod.rs b/src/reaper/mod.rs
+index 33b9b9f..e7a26e5 100644
+--- a/src/reaper/mod.rs
++++ b/src/reaper/mod.rs
+@@ -12,25 +12,25 @@
+ #![allow(irrefutable_let_patterns)]
+ 
+ /// Enable the waiting reaper.
+-#[cfg(any(windows, target_os = "linux"))]
++#[cfg(any(windows, target_os = "linux", target_os = "aros"))]
+ macro_rules! cfg_wait {
+     ($($tt:tt)*) => {$($tt)*};
+ }
+ 
+ /// Enable the waiting reaper.
+-#[cfg(not(any(windows, target_os = "linux")))]
++#[cfg(not(any(windows, target_os = "linux", target_os = "aros")))]
+ macro_rules! cfg_wait {
+     ($($tt:tt)*) => {};
+ }
+ 
+ /// Enable signals.
+-#[cfg(not(windows))]
++#[cfg(not(any(windows, target_os = "aros")))]
+ macro_rules! cfg_signal {
+     ($($tt:tt)*) => {$($tt)*};
+ }
+ 
+ /// Enable signals.
+-#[cfg(windows)]
++#[cfg(any(windows, target_os = "aros"))]
+ macro_rules! cfg_signal {
+     ($($tt:tt)*) => {};
+ }
+@@ -48,34 +48,34 @@ use std::sync::Mutex;
+ 
+ /// The underlying system reaper.
+ pub(crate) enum Reaper {
+-    #[cfg(any(windows, target_os = "linux"))]
++    #[cfg(any(windows, target_os = "linux", target_os = "aros"))]
+     /// The reaper based on the wait backend.
+     Wait(wait::Reaper),
+ 
+     /// The reaper based on the signal backend.
+-    #[cfg(not(windows))]
++    #[cfg(not(any(windows, target_os = "aros")))]
+     Signal(signal::Reaper),
+ }
+ 
+ /// The wrapper around a child.
+ pub(crate) enum ChildGuard {
+-    #[cfg(any(windows, target_os = "linux"))]
++    #[cfg(any(windows, target_os = "linux", target_os = "aros"))]
+     /// The child guard based on the wait backend.
+     Wait(wait::ChildGuard),
+ 
+     /// The child guard based on the signal backend.
+-    #[cfg(not(windows))]
++    #[cfg(not(any(windows, target_os = "aros")))]
+     Signal(signal::ChildGuard),
+ }
+ 
+ /// A lock on the reaper.
+ pub(crate) enum Lock {
+-    #[cfg(any(windows, target_os = "linux"))]
++    #[cfg(any(windows, target_os = "linux", target_os = "aros"))]
+     /// The wait-based reaper needs no lock.
+     Wait,
+ 
+     /// The lock for the signal-based reaper.
+-    #[cfg(not(windows))]
++    #[cfg(not(any(windows, target_os = "aros")))]
+     Signal(signal::Lock),
+ }
+ 
+diff --git a/src/reaper/wait.rs b/src/reaper/wait.rs
+index 5531234..b02a493 100644
+--- a/src/reaper/wait.rs
++++ b/src/reaper/wait.rs
+@@ -71,7 +71,7 @@ impl Reaper {
+             #[allow(clippy::infallible_destructuring_match)] // false positive: should respect cfg
+             let inner = match &mut child.inner {
+                 super::ChildGuard::Wait(inner) => inner,
+-                #[cfg(not(windows))]
++                #[cfg(not(any(windows, target_os = "aros")))]
+                 _ => unreachable!(),
+             };
+ 
+@@ -185,6 +185,45 @@ cfg_if::cfg_if! {
+             // Tell if it was okay or not.
+             result.is_ok()
+         }
++    } else if #[cfg(target_os = "aros")] {
++        use async_io::Timer;
++        use futures_lite::FutureExt;
++        use std::time::Duration;
++
++        /// Waitable version of `std::process::Child`: nothing can be polled, so look regularly.
++        struct WaitableChild {
++            child: std::process::Child,
++            timer: Timer,
++            delay: Duration,
++        }
++
++        impl WaitableChild {
++            fn new(child: std::process::Child) -> io::Result<Self> {
++                let delay = Duration::from_millis(1);
++                Ok(Self { child, timer: Timer::after(delay), delay })
++            }
++
++            fn get_mut(&mut self) -> &mut std::process::Child {
++                &mut self.child
++            }
++
++            fn poll_wait(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<std::process::ExitStatus>> {
++                loop {
++                    if let Some(status) = self.child.try_wait()? {
++                        return Poll::Ready(Ok(status));
++                    }
++
++                    futures_lite::ready!(self.timer.poll(cx));
++                    self.delay = (self.delay * 2).min(Duration::from_millis(50));
++                    self.timer.set_after(self.delay);
++                }
++            }
++        }
++
++        /// Tell if we are able to use this backend.
++        pub(crate) fn available() -> bool {
++            true
++        }
+     } else if #[cfg(windows)] {
+         use async_io::os::windows::Waitable;
+ 

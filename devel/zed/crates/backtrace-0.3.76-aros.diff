@@ -1,0 +1,20 @@
+--- a/src/backtrace/mod.rs
++++ b/src/backtrace/mod.rs
+@@ -175,6 +175,7 @@
+             all(
+                 unix,
+                 not(target_os = "emscripten"),
++                not(target_os = "aros"),
+                 not(all(target_os = "ios", target_arch = "arm")),
+             ),
+             all(
+--- a/src/symbolize/mod.rs
++++ b/src/symbolize/mod.rs
+@@ -441,6 +441,7 @@
+         any(unix, all(windows, target_env = "gnu")),
+         not(target_vendor = "uwp"),
+         not(target_os = "emscripten"),
++        not(target_os = "aros"),
+         any(not(backtrace_in_libstd), feature = "backtrace"),
+     ))] {
+         mod gimli;

@@ -1,0 +1,47 @@
+--- a/src/filesystem/primitives/rustix/fs/dir_utils.rs
++++ b/src/filesystem/primitives/rustix/fs/dir_utils.rs
+@@ -120,6 +120,7 @@
+         target_os = "wasi",
+         target_os = "illumos",
+         target_os = "solaris",
++        target_os = "aros",
+     ))]
+     {
+         OFlags::empty()
+--- a/src/filesystem/primitives/rustix/fs/metadata_ext.rs
++++ b/src/filesystem/primitives/rustix/fs/metadata_ext.rs
+@@ -103,7 +103,11 @@
+                 } else {
+                     u64::try_from(stat.st_dev).unwrap()
+                 },
++                // AROS's ino_t is a signed 32-bit integer (<aros/types/ino_t.h>).
++                #[cfg(not(target_os = "aros"))]
+                 ino: stat.st_ino.into(),
++                #[cfg(target_os = "aros")]
++                ino: u64::from(stat.st_ino as u32),
+                 nlink: u64::from(stat.st_nlink),
+             },
+         }
+--- a/src/filesystem/primitives/rustix/fs/oflags.rs
++++ b/src/filesystem/primitives/rustix/fs/oflags.rs
+@@ -31,7 +31,8 @@
+         target_os = "watchos",
+         target_os = "visionos",
+         target_os = "freebsd",
+-        target_os = "fuchsia"
++        target_os = "fuchsia",
++        target_os = "aros"
+     )))]
+     if options.rsync {
+         oflags |= OFlags::RSYNC;
+--- a/src/filesystem/unix.rs
++++ b/src/filesystem/unix.rs
+@@ -25,7 +25,7 @@
+         DescriptorFlags::FILE_INTEGRITY_SYNC,
+         flags.contains(OFlags::SYNC),
+     );
+-    #[cfg(not(any(target_vendor = "apple", target_os = "freebsd")))]
++    #[cfg(not(any(target_vendor = "apple", target_os = "freebsd", target_os = "aros")))]
+     ret.set(
+         DescriptorFlags::DATA_INTEGRITY_SYNC,
+         flags.contains(OFlags::RSYNC),

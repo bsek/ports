@@ -1,0 +1,293 @@
+diff -ruN -x .cargo-ok -x .cargo_vcs_info.json -x .git -x target -x *.orig tokio-1.54.1.orig/src/fs/read_dir.rs tokio-1.54.1/src/fs/read_dir.rs
+--- tokio-1.54.1.orig/src/fs/read_dir.rs	2006-07-24 03:21:28
++++ tokio-1.54.1/src/fs/read_dir.rs	2026-12-14 17:02:23
+@@ -138,6 +138,7 @@
+                     target_os = "solaris",
+                     target_os = "illumos",
+                     target_os = "haiku",
++                    target_os = "aros",
+                     target_os = "vxworks",
+                     target_os = "aix",
+                     target_os = "nto",
+@@ -202,6 +203,7 @@
+         target_os = "solaris",
+         target_os = "illumos",
+         target_os = "haiku",
++        target_os = "aros",
+         target_os = "vxworks",
+         target_os = "aix",
+         target_os = "nto",
+@@ -336,6 +338,7 @@
+             target_os = "solaris",
+             target_os = "illumos",
+             target_os = "haiku",
++            target_os = "aros",
+             target_os = "vxworks",
+             target_os = "aix",
+             target_os = "nto",
+diff -ruN -x .cargo-ok -x .cargo_vcs_info.json -x .git -x target -x *.orig tokio-1.54.1.orig/src/net/tcp/socket.rs tokio-1.54.1/src/net/tcp/socket.rs
+--- tokio-1.54.1.orig/src/net/tcp/socket.rs	2006-07-24 03:21:28
++++ tokio-1.54.1/src/net/tcp/socket.rs	2026-12-14 17:02:23
+@@ -604,6 +604,7 @@
+         target_os = "solaris",
+         target_os = "illumos",
+         target_os = "haiku",
++        target_os = "aros",
+         target_os = "wasi",
+     )))]
+     #[cfg_attr(
+@@ -614,6 +615,7 @@
+             target_os = "solaris",
+             target_os = "illumos",
+             target_os = "haiku",
++            target_os = "aros",
+             target_os = "wasi",
+         ))))
+     )]
+@@ -634,6 +636,7 @@
+         target_os = "solaris",
+         target_os = "illumos",
+         target_os = "haiku",
++        target_os = "aros",
+         target_os = "wasi",
+     )))]
+     #[cfg_attr(
+@@ -644,6 +647,7 @@
+             target_os = "solaris",
+             target_os = "illumos",
+             target_os = "haiku",
++            target_os = "aros",
+             target_os = "wasi",
+         ))))
+     )]
+@@ -668,6 +672,7 @@
+         target_os = "solaris",
+         target_os = "illumos",
+         target_os = "haiku",
++        target_os = "aros",
+         target_os = "wasi",
+     )))]
+     #[cfg_attr(
+@@ -678,6 +683,7 @@
+             target_os = "solaris",
+             target_os = "illumos",
+             target_os = "haiku",
++            target_os = "aros",
+             target_os = "wasi",
+         ))))
+     )]
+@@ -698,6 +704,7 @@
+         target_os = "solaris",
+         target_os = "illumos",
+         target_os = "haiku",
++        target_os = "aros",
+         target_os = "wasi",
+     )))]
+     #[cfg_attr(
+@@ -708,6 +715,7 @@
+             target_os = "solaris",
+             target_os = "illumos",
+             target_os = "haiku",
++            target_os = "aros",
+             target_os = "wasi",
+         ))))
+     )]
+diff -ruN -x .cargo-ok -x .cargo_vcs_info.json -x .git -x target -x *.orig tokio-1.54.1.orig/src/net/udp.rs tokio-1.54.1/src/net/udp.rs
+--- tokio-1.54.1.orig/src/net/udp.rs	2006-07-24 03:21:28
++++ tokio-1.54.1/src/net/udp.rs	2026-12-14 17:02:23
+@@ -2102,6 +2102,7 @@
+         target_os = "solaris",
+         target_os = "illumos",
+         target_os = "haiku",
++        target_os = "aros",
+         target_os = "wasi",
+     )))]
+     #[cfg_attr(
+@@ -2112,6 +2113,7 @@
+             target_os = "solaris",
+             target_os = "illumos",
+             target_os = "haiku",
++            target_os = "aros",
+             target_os = "wasi",
+         ))))
+     )]
+@@ -2132,6 +2134,7 @@
+         target_os = "solaris",
+         target_os = "illumos",
+         target_os = "haiku",
++        target_os = "aros",
+         target_os = "wasi",
+     )))]
+     #[cfg_attr(
+@@ -2142,6 +2145,7 @@
+             target_os = "solaris",
+             target_os = "illumos",
+             target_os = "haiku",
++            target_os = "aros",
+             target_os = "wasi",
+         ))))
+     )]
+@@ -2166,6 +2170,7 @@
+         target_os = "solaris",
+         target_os = "illumos",
+         target_os = "haiku",
++        target_os = "aros",
+         target_os = "wasi",
+     )))]
+     #[cfg_attr(
+@@ -2176,6 +2181,7 @@
+             target_os = "solaris",
+             target_os = "illumos",
+             target_os = "haiku",
++            target_os = "aros",
+             target_os = "wasi",
+         ))))
+     )]
+@@ -2196,6 +2202,7 @@
+         target_os = "solaris",
+         target_os = "illumos",
+         target_os = "haiku",
++        target_os = "aros",
+         target_os = "wasi",
+     )))]
+     #[cfg_attr(
+@@ -2206,6 +2213,7 @@
+             target_os = "solaris",
+             target_os = "illumos",
+             target_os = "haiku",
++            target_os = "aros",
+             target_os = "wasi",
+         ))))
+     )]
+diff -ruN -x .cargo-ok -x .cargo_vcs_info.json -x .git -x target -x *.orig tokio-1.54.1.orig/src/net/unix/ucred.rs tokio-1.54.1/src/net/unix/ucred.rs
+--- tokio-1.54.1.orig/src/net/unix/ucred.rs	2006-07-24 03:21:28
++++ tokio-1.54.1/src/net/unix/ucred.rs	2026-12-14 17:02:23
+@@ -72,7 +72,8 @@
+     target_os = "fuchsia",
+     target_os = "hurd",
+     target_os = "nuttx",
+-    target_os = "vita"
++    target_os = "vita",
++    target_os = "aros"
+ ))]
+ pub(crate) use self::impl_noproc::get_peer_cred;
+ 
+@@ -100,6 +101,7 @@
+         target_os = "redox",
+         target_os = "android",
+         target_os = "haiku",
++        target_os = "aros",
+         target_os = "cygwin"
+     ))]
+     use libc::ucred;
+@@ -408,7 +410,8 @@
+     target_os = "fuchsia",
+     target_os = "hurd",
+     target_os = "nuttx",
+-    target_os = "vita"
++    target_os = "vita",
++    target_os = "aros"
+ ))]
+ pub(crate) mod impl_noproc {
+     use crate::net::unix::UnixStream;
+diff -ruN -x .cargo-ok -x .cargo_vcs_info.json -x .git -x target -x *.orig tokio-1.54.1.orig/src/runtime/signal/mod.rs tokio-1.54.1/src/runtime/signal/mod.rs
+--- tokio-1.54.1.orig/src/runtime/signal/mod.rs	2006-07-24 03:21:28
++++ tokio-1.54.1/src/runtime/signal/mod.rs	2026-12-14 17:02:23
+@@ -3,10 +3,14 @@
+ //! Signal driver
+ 
+ use crate::runtime::{driver, io};
++#[cfg(not(target_os = "aros"))]
+ use crate::signal::registry::globals;
+ 
++#[cfg(not(target_os = "aros"))]
+ use mio::net::UnixStream;
+-use std::io::{self as std_io, Read};
++use std::io::{self as std_io};
++#[cfg(not(target_os = "aros"))]
++use std::io::Read;
+ use std::sync::{Arc, Weak};
+ use std::time::Duration;
+ 
+@@ -21,6 +25,7 @@
+     io: io::Driver,
+ 
+     /// A pipe for receiving wake events from the signal handler
++    #[cfg(not(target_os = "aros"))]
+     receiver: UnixStream,
+ 
+     /// Shared state. The driver keeps a strong ref and the handle keeps a weak
+@@ -40,6 +45,16 @@
+ 
+ impl Driver {
+     /// Creates a new signal `Driver` instance that delegates wakeups to `park`.
++    /// AROS has no `socketpair()` for the self-pipe and no signals to deliver.
++    #[cfg(target_os = "aros")]
++    pub(crate) fn new(io: io::Driver, _io_handle: &io::Handle) -> std_io::Result<Self> {
++        Ok(Self {
++            io,
++            inner: Arc::new(()),
++        })
++    }
++
++    #[cfg(not(target_os = "aros"))]
+     pub(crate) fn new(io: io::Driver, io_handle: &io::Handle) -> std_io::Result<Self> {
+         use std::mem::ManuallyDrop;
+         use std::os::unix::io::{AsRawFd, FromRawFd};
+@@ -102,6 +117,10 @@
+         self.io.shutdown(handle);
+     }
+ 
++    #[cfg(target_os = "aros")]
++    fn process(&mut self) {}
++
++    #[cfg(not(target_os = "aros"))]
+     fn process(&mut self) {
+         // If the signal pipe has not received a readiness event, then there is
+         // nothing else to do.
+diff -ruN -x .cargo-ok -x .cargo_vcs_info.json -x .git -x target -x *.orig tokio-1.54.1.orig/src/signal/unix.rs tokio-1.54.1/src/signal/unix.rs
+--- tokio-1.54.1.orig/src/signal/unix.rs	2006-07-24 03:21:28
++++ tokio-1.54.1/src/signal/unix.rs	2026-12-14 17:02:23
+@@ -155,7 +155,8 @@
+         Self(libc::SIGINT)
+     }
+ 
+-    #[cfg(target_os = "haiku")]
++    #[cfg(any(target_os = "haiku", target_os = "aros"))]
++    #[cfg(not(target_os = "aros"))]
+     /// Represents the `SIGPOLL` signal.
+     ///
+     /// On POSIX systems this signal is sent when I/O operations are possible
+@@ -163,7 +164,7 @@
+     pub const fn io() -> Self {
+         Self(libc::SIGPOLL)
+     }
+-    #[cfg(not(target_os = "haiku"))]
++    #[cfg(not(any(target_os = "haiku", target_os = "aros")))]
+     /// Represents the `SIGIO` signal.
+     ///
+     /// On Unix systems this signal is sent when I/O operations are possible
+@@ -214,6 +215,7 @@
+         Self(libc::SIGUSR2)
+     }
+ 
++    #[cfg(not(target_os = "aros"))]
+     /// Represents the `SIGWINCH` signal.
+     ///
+     /// On Unix systems this signal is sent when the terminal window is resized.
+@@ -396,6 +398,15 @@
+ /// feature flag is not enabled.
+ #[track_caller]
+ pub fn signal(kind: SignalKind) -> io::Result<Signal> {
++    // AROS has no POSIX signals to deliver; report that instead of panicking in
++    // whatever task asked for the signal.
++    if cfg!(target_os = "aros") {
++        let _ = kind;
++        return Err(io::Error::new(
++            io::ErrorKind::Unsupported,
++            "signal handling is not available on AROS",
++        ));
++    }
+     let handle = scheduler::Handle::current();
+     let rx = signal_with_handle(kind, handle.driver().signal())?;
+ 

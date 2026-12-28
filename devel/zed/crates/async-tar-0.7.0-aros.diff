@@ -1,0 +1,34 @@
+--- a/src/entry.rs
++++ b/src/entry.rs
+@@ -546,6 +546,31 @@
+         // library, but we specially handle a few cases here as well.
+ 
+         let mut file_dst = dst.to_path_buf();
++        // A member name is a POSIX path whatever the host. AROS paths give
++        // `.` no meaning (it is an ordinary name), read a doubled `/` as a
++        // parent and `:` as the end of a volume name, so the native
++        // components of `./a/b` would make a drawer called `.`. Split the
++        // name the POSIX way and refuse what AROS would read as a volume.
++        #[cfg(target_os = "aros")]
++        {
++            use std::os::unix::ffi::OsStrExt;
++
++            let bytes = self.path_bytes();
++            for part in bytes.split(|b| *b == b'/') {
++                match part {
++                    b"" | b"." => continue,
++                    b".." => return Ok(None),
++                    _ if part.contains(&b':') => {
++                        return Err(other(&format!(
++                            "a name AROS reads as a volume: {}",
++                            self.path_lossy()
++                        )));
++                    }
++                    _ => file_dst.push(std::ffi::OsStr::from_bytes(part)),
++                }
++            }
++        }
++        #[cfg(not(target_os = "aros"))]
+         {
+             let path = self.path().map_err(|e| {
+                 TarError::new(

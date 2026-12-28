@@ -1,0 +1,11 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -38,7 +38,7 @@
+ name = "wgpu_core_deps_linux_android_bsd"
+ path = "src/lib.rs"
+ 
+-[target.'cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "netbsd"))'.dependencies.wgpu-hal]
++[target.'cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "netbsd", target_os = "aros"))'.dependencies.wgpu-hal]
+ version = "31.0.0"
+ default-features = true
+ 

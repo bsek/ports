@@ -1,0 +1,137 @@
+--- a/build.rs
++++ b/build.rs
+@@ -7,5 +7,7 @@
+         cfg.define("WINDOWS", None);
+         cfg.file("src/arch/windows.c");
+         cfg.include("src/arch").compile("libstacker.a");
++    } else if target.contains("aros") {
++        cfg.file("src/arch/aros.c").pic(false).compile("libstacker.a");
+     }
+ }
+--- a/src/arch/aros.c
++++ b/src/arch/aros.c
+@@ -0,0 +1,23 @@
++/*
++    Copyright (C) 2026 John KNIPPER <code@jkn.me>.
++    SPDX-License-Identifier: MIT
++*/
++#include <exec/tasks.h>
++#include <proto/exec.h>
++#include <stddef.h>
++
++void *aros_rs_stack_lower(void)
++{
++    return FindTask(NULL)->tc_SPLower;
++}
++
++void aros_rs_call_on_stack(void *lower, size_t size, void (*entry)(void *), void *arg)
++{
++    struct StackSwapStruct sss;
++    struct StackSwapArgs args = {{ (IPTR)arg }};
++
++    sss.stk_Lower = lower;
++    sss.stk_Upper = (UBYTE *)lower + size;
++    sss.stk_Pointer = sss.stk_Upper;
++    NewStackSwap(&sss, (APTR)entry, &args);
++}
+--- a/src/backends/aros.rs
++++ b/src/backends/aros.rs
+@@ -0,0 +1,61 @@
++//! AROS: an exec task's stack is the range `tc_SPLower..tc_SPUpper`, and the
++//! kernel suspends a task whose stack pointer is outside it at a task switch.
++//! A new stack is therefore entered with exec's `NewStackSwap()`, which moves
++//! those bounds along, through the platform adapter of the AROS toolchain.
++
++use std::ffi::c_void;
++
++extern "C" {
++    fn aros_rs_stack_lower() -> *mut c_void;
++    fn aros_rs_call_on_stack(
++        lower: *mut c_void,
++        size: usize,
++        entry: unsafe extern "C" fn(*mut c_void),
++        arg: *mut c_void,
++    );
++}
++
++pub unsafe fn guess_os_stack_limit() -> Option<usize> {
++    Some(aros_rs_stack_lower() as usize)
++}
++
++const ALIGNMENT: usize = 16;
++
++struct Call<'a> {
++    callback: &'a mut dyn FnMut(),
++    panic: Option<Box<dyn std::any::Any + Send>>,
++}
++
++unsafe extern "C" fn entry(arg: *mut c_void) {
++    let call = &mut *(arg as *mut Call<'_>);
++    let callback = &mut call.callback;
++    call.panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback())).err();
++}
++
++pub fn _grow(stack_size: usize, callback: &mut dyn FnMut()) {
++    let stack_size = stack_size
++        .checked_add(ALIGNMENT - 1)
++        .expect("unreasonably large stack requested")
++        / ALIGNMENT
++        * ALIGNMENT;
++    let layout = std::alloc::Layout::from_size_align(stack_size, ALIGNMENT).unwrap();
++    let stack = unsafe { std::alloc::alloc(layout) };
++    assert!(!stack.is_null(), "unable to allocate stack");
++
++    let old_limit = crate::get_stack_limit();
++    crate::set_stack_limit(Some(stack as usize));
++    let mut call = Call { callback, panic: None };
++    unsafe {
++        aros_rs_call_on_stack(
++            stack.cast(),
++            stack_size,
++            entry,
++            (&mut call as *mut Call<'_>).cast(),
++        );
++    }
++    crate::set_stack_limit(old_limit);
++    unsafe { std::alloc::dealloc(stack, layout) };
++    if let Some(panic) = call.panic {
++        std::panic::resume_unwind(panic);
++    }
++}
+--- a/src/backends/mod.rs
++++ b/src/backends/mod.rs
+@@ -2,6 +2,9 @@
+     if #[cfg(miri)] {
+         mod fallback;
+         pub use fallback::guess_os_stack_limit;
++    } else if #[cfg(target_os = "aros")] {
++        pub(crate) mod aros;
++        pub use aros::guess_os_stack_limit;
+     } else if #[cfg(windows)] {
+         pub(crate) mod windows;
+         pub use windows::guess_os_stack_limit;
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -135,7 +135,7 @@
+ 
+ psm_stack_manipulation! {
+     yes {
+-        #[cfg(not(any(target_arch = "wasm32",target_os = "hermit", target_os = "motor")))]
++        #[cfg(not(any(target_arch = "wasm32",target_os = "hermit", target_os = "motor", target_os = "aros")))]
+         #[path = "mmap_stack_restore_guard.rs"]
+         mod stack_restore_guard;
+ 
+@@ -143,8 +143,13 @@
+         #[path = "alloc_stack_restore_guard.rs"]
+         mod stack_restore_guard;
+ 
++        #[cfg(not(target_os = "aros"))]
+         use stack_restore_guard::StackRestoreGuard;
+ 
++        #[cfg(target_os = "aros")]
++        use backends::aros::_grow;
++
++        #[cfg(not(target_os = "aros"))]
+         fn _grow(requested_stack_size: usize, callback: &mut dyn FnMut()) {
+             // Other than that this code has no meaningful gotchas.
+             unsafe {

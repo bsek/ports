@@ -1,0 +1,217 @@
+--- a/build.rs
++++ b/build.rs
+@@ -22,6 +22,9 @@
+         println!("cargo:rerun-if-changed=src/windows.c");
+         build.file("src/windows.c");
+         build.define("VERSIONED_SUFFIX", Some(versioned_suffix!()));
++    } else if os == "aros" {
++        println!("cargo:rerun-if-changed=src/aros.c");
++        build.file("src/aros.c").pic(false);
+     } else {
+         // assume that this is included via inline assembly in the crate itself,
+         // and the crate will otherwise have a `compile_error!` for unsupported
+--- a/src/aros.c
++++ b/src/aros.c
+@@ -0,0 +1,33 @@
++/*
++    Copyright (C) 2026 John KNIPPER <code@jkn.me>.
++    SPDX-License-Identifier: MIT
++*/
++#include <exec/tasks.h>
++#include <proto/exec.h>
++
++/* A stack switch that is not a call (a coroutine resuming or suspending):
++   disables task switching and exchanges the task's stack bounds with
++   bounds[0] (lower) and bounds[1] (upper). The caller then moves its stack
++   pointer to the other stack, where aros_rs_stack_switch_end() enables task
++   switching again, so the scheduler never sees the stack pointer outside the
++   bounds. Both sides of a coroutine keep one pair and exchange with it: it
++   always holds the bounds of the stack that is not running. Disable() and
++   Enable() nest per task, which stays the same across the switch. */
++void aros_rs_stack_switch_begin(void *bounds[2])
++{
++    struct Task *me = FindTask(NULL);
++    void *lower, *upper;
++
++    Disable();
++    lower = me->tc_SPLower;
++    upper = me->tc_SPUpper;
++    me->tc_SPLower = bounds[0];
++    me->tc_SPUpper = bounds[1];
++    bounds[0] = lower;
++    bounds[1] = upper;
++}
++
++void aros_rs_stack_switch_end(void)
++{
++    Enable();
++}
+--- a/src/unix.rs
++++ b/src/unix.rs
+@@ -94,10 +94,10 @@
+ 
+         // An `MmapFiberStack` allocates a guard page at the bottom of the
+         // region so the base and length of our stack are both offset by a
+-        // single page.
++        // single page. On AROS the stack ends below the bounds cell.
+         Ok(FiberStack {
+             base: BasePtr(stack.mapping_base.wrapping_byte_add(page_size)),
+-            len: stack.mapping_len - page_size,
++            len: stack.mapping_len - page_size - aros_stack::CELL_SIZE,
+             storage: FiberStackStorage::Mmap(stack),
+         })
+     }
+@@ -108,6 +108,9 @@
+         if cfg!(asan) {
+             return Self::from_custom(asan::new_fiber_stack(len)?);
+         }
++        if cfg!(target_os = "aros") {
++            bail!("fiber stacks on AROS must come from `FiberStack::new`");
++        }
+         Ok(FiberStack {
+             base: BasePtr(unsafe { base.add(guard_size) }),
+             len,
+@@ -120,6 +123,9 @@
+     }
+ 
+     pub fn from_custom(custom: Box<dyn RuntimeFiberStack>) -> Result<Self> {
++        if cfg!(all(target_os = "aros", not(asan))) {
++            bail!("fiber stacks on AROS must come from `FiberStack::new`");
++        }
+         let range = custom.range();
+         let page_size = host_page_size();
+         let start_ptr = range.start as *mut u8;
+@@ -188,7 +194,12 @@
+             let mmap = rustix::mm::mmap_anonymous(
+                 ptr::null_mut(),
+                 mmap_len,
+-                rustix::mm::ProtFlags::empty(),
++                // Mainline AROS cannot reserve: the memory is there at once
++                if cfg!(target_os = "aros") {
++                    rustix::mm::ProtFlags::READ | rustix::mm::ProtFlags::WRITE
++                } else {
++                    rustix::mm::ProtFlags::empty()
++                },
+                 rustix::mm::MapFlags::PRIVATE,
+             )?;
+ 
+@@ -229,7 +240,10 @@
+     unsafe {
+         // Complete the `start_switch` AddressSanitizer handshake which would
+         // have been started in `Fiber::resume`.
++        #[cfg(not(target_os = "aros"))]
+         let previous = asan::fiber_start_complete();
++        #[cfg(target_os = "aros")]
++        let previous = asan::fiber_start_complete(top_of_stack);
+ 
+         let inner = Suspend {
+             top_of_stack,
+@@ -255,6 +269,8 @@
+         }
+         unsafe {
+             let data = Box::into_raw(try_new::<Box<_>>(func)?).cast();
++            #[cfg(target_os = "aros")]
++            aros_stack::init(stack);
+             wasmtime_fiber_init(stack.top().unwrap(), fiber_start::<F, A, B, C>, data);
+         }
+ 
+@@ -496,7 +512,7 @@
+ }
+ 
+ // Shim module that's the same as above but only has stubs.
+-#[cfg(not(asan))]
++#[cfg(all(not(asan), not(target_os = "aros")))]
+ mod asan_disabled {
+     use super::*;
+     use std::boxed::Box;
+@@ -530,5 +546,89 @@
+     }
+ }
+ 
+-#[cfg(not(asan))]
++#[cfg(all(not(asan), not(target_os = "aros")))]
+ use asan_disabled as asan;
++
++#[cfg(all(not(asan), target_os = "aros"))]
++use aros_stack as asan;
++
++/// Stack bounds on AROS.
++///
++/// An exec task's stack is `tc_SPLower..tc_SPUpper`, and the scheduler
++/// suspends a task whose stack pointer is outside that range when it
++/// switches tasks. A fiber switch therefore moves the bounds along with the
++/// stack pointer: `aros_rs_stack_switch_begin()` disables task switching and
++/// exchanges the task's bounds with the pair it is given, the switch happens,
++/// and `aros_rs_stack_switch_end()`, called on the other stack, enables task
++/// switching again. Each fiber stack keeps one such pair, its *cell*, in the
++/// 16 bytes above its top: it holds the bounds of whichever of the two stacks
++/// (the fiber's or the one that resumed it) is not running, so both sides of
++/// every switch exchange the task's bounds with the same cell.
++mod aros_stack {
++    #[cfg(target_os = "aros")]
++    use super::FiberStack;
++
++    /// The bytes reserved above a fiber stack's top for its bounds cell.
++    pub const CELL_SIZE: usize = if cfg!(target_os = "aros") { 16 } else { 0 };
++
++    #[cfg(target_os = "aros")]
++    unsafe extern "C" {
++        fn aros_rs_stack_switch_begin(bounds: *mut [*mut u8; 2]);
++        fn aros_rs_stack_switch_end();
++    }
++
++    /// The cell of the fiber stack whose top is `top_of_stack`.
++    #[cfg(target_os = "aros")]
++    pub struct PreviousStack(*mut [*mut u8; 2]);
++
++    #[cfg(target_os = "aros")]
++    impl PreviousStack {
++        pub fn new(stack: &FiberStack) -> PreviousStack {
++            PreviousStack(stack.top().unwrap().cast())
++        }
++    }
++
++    /// Before a fiber first runs on `stack`: the cell holds the fiber's
++    /// bounds, as it does again whenever the fiber is not running.
++    #[cfg(target_os = "aros")]
++    pub unsafe fn init(stack: &FiberStack) {
++        let range = stack.range().unwrap();
++        unsafe {
++            PreviousStack::new(stack)
++                .0
++                .write([range.start as *mut u8, range.end as *mut u8]);
++        }
++    }
++
++    #[cfg(target_os = "aros")]
++    pub unsafe fn fiber_switch(top_of_stack: *mut u8, prev: &mut PreviousStack) {
++        assert!(super::SUPPORTED_ARCH);
++        unsafe {
++            aros_rs_stack_switch_begin(prev.0);
++            super::wasmtime_fiber_switch(top_of_stack);
++            aros_rs_stack_switch_end();
++        }
++    }
++
++    /// The fiber's last switch, made by `wasmtime_fiber_start` once
++    /// `fiber_start` returns: the side that resumed it calls the end.
++    #[cfg(target_os = "aros")]
++    pub unsafe fn fiber_exit(prev: &mut PreviousStack) {
++        unsafe { aros_rs_stack_switch_begin(prev.0) }
++    }
++
++    /// The first instructions of a fiber, on its own stack.
++    #[cfg(target_os = "aros")]
++    pub unsafe fn fiber_start_complete(top_of_stack: *mut u8) -> PreviousStack {
++        unsafe { aros_rs_stack_switch_end() };
++        PreviousStack(top_of_stack.cast())
++    }
++
++    /// Named by `FiberStack::new` for asan builds, which AROS has not.
++    #[cfg(target_os = "aros")]
++    pub fn new_fiber_stack(
++        _size: usize,
++    ) -> super::Result<std::boxed::Box<dyn super::RuntimeFiberStack>> {
++        unreachable!("no asan on AROS")
++    }
++}

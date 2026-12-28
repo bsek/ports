@@ -1,0 +1,212 @@
+--- a/sqlite3/sqlite3.c
++++ b/sqlite3/sqlite3.c
+@@ -29348,6 +29348,17 @@
+ 
+ #include <pthread.h>
+ 
++#ifdef __AROS__
++/* The AROS pthread.h drags in exec/types.h, whose GLOBAL macro (extern)
++** clobbers the one defined above; restore it. */
++# undef GLOBAL
++# ifdef SQLITE_OMIT_WSD
++#  define GLOBAL(t,v) (*(t*)sqlite3_wsd_find((void*)&(v), sizeof(v)))
++# else
++#  define GLOBAL(t,v) v
++# endif
++#endif
++
+ /*
+ ** The sqlite3_mutex.id, sqlite3_mutex.nRef, and sqlite3_mutex.owner fields
+ ** are necessary under two conditions:  (1) Debug builds and (2) using
+@@ -38434,6 +38445,17 @@
+ # define HAVE_PREAD 1
+ # define HAVE_PWRITE 1
+ #endif
++#ifdef __AROS__
++/* AROS: the write-ahead log keeps its index in shared memory, which AROS does
++** not have between processes. The unix-excl VFS holds the database for this
++** process and keeps the index in its memory, shared by all its connections;
++** a program that needs one database open in several processes names the
++** "unix" VFS and gets the rollback journal. */
++/* Mainline posixc has no pwrite(): seek and write. No WAL either. */
++# include <sys/file.h>
++/* Only sizes the regions of that index; the C library has sysconf() alone. */
++# define getpagesize() 4096
++#endif
+ #if defined(HAVE_PREAD64) && defined(HAVE_PWRITE64)
+ # undef USE_PREAD
+ # define USE_PREAD64 1
+@@ -38777,6 +38799,25 @@
+ ** testing and sandboxing.  The following array holds the names and pointers
+ ** to all overrideable system calls.
+ */
++#ifdef __AROS__
++/* AROS: posixc has no POSIX byte-range locks (F_SETLK fails). Database locks
++** are flock() locks, see arosSetLock(). F_GETLK only comes with a SHARED lock
++** held, which no other process can then hold a RESERVED lock next to. */
++static int arosFcntl(int fd, int op, ...){
++  va_list ap;
++  void *arg;
++  va_start(ap, op);
++  arg = va_arg(ap, void*);
++  va_end(ap);
++  if( op==F_SETLK || op==F_SETLKW ) return 0;
++  if( op==F_GETLK ){
++    ((struct flock*)arg)->l_type = F_UNLCK;
++    return 0;
++  }
++  return fcntl(fd, op, arg);
++}
++#endif
++
+ static struct unix_syscall {
+   const char *zName;            /* Name of the system call */
+   sqlite3_syscall_ptr pCurrent; /* Current value of the system call */
+@@ -38814,7 +38855,11 @@
+   { "ftruncate",    (sqlite3_syscall_ptr)ftruncate,  0  },
+ #define osFtruncate ((int(*)(int,off_t))aSyscall[6].pCurrent)
+ 
++#ifdef __AROS__
++  { "fcntl",        (sqlite3_syscall_ptr)arosFcntl,  0  },
++#else
+   { "fcntl",        (sqlite3_syscall_ptr)fcntl,      0  },
++#endif
+ #define osFcntl     ((int(*)(int,int,...))aSyscall[7].pCurrent)
+ 
+   { "read",         (sqlite3_syscall_ptr)read,       0  },
+@@ -39575,6 +39620,9 @@
+   unixShmNode *pShmNode;          /* Shared memory associated with this inode */
+   unixInodeInfo *pNext;           /* List of all unixInodeInfo objects */
+   unixInodeInfo *pPrev;           /*    .... doubly linked */
++#ifdef __AROS__
++  int hLock;                      /* Holds this process' flock(), or -1 */
++#endif
+ #if SQLITE_ENABLE_LOCKING_STYLE
+   unsigned long long sharedByte;  /* for AFP simulated shared lock */
+ #endif
+@@ -39740,6 +39788,9 @@
+       assert( pInode->pShmNode==0 );
+       sqlite3_mutex_enter(pInode->pLockMutex);
+       closePendingFds(pFile);
++#ifdef __AROS__
++      if( pInode->hLock>=0 ) robust_close(pFile, pInode->hLock, __LINE__);
++#endif
+       sqlite3_mutex_leave(pInode->pLockMutex);
+       if( pInode->pPrev ){
+         assert( pInode->pPrev->pNext==pInode );
+@@ -39835,6 +39886,9 @@
+       return SQLITE_NOMEM_BKPT;
+     }
+     memset(pInode, 0, sizeof(*pInode));
++#ifdef __AROS__
++    pInode->hLock = -1;
++#endif
+     memcpy(&pInode->fileId, &fileId, sizeof(fileId));
+     if( sqlite3GlobalConfig.bCoreMutex ){
+       pInode->pLockMutex = sqlite3_mutex_alloc(SQLITE_MUTEX_FAST);
+@@ -39995,7 +40049,38 @@
+ #endif /* SQLITE_ENABLE_SETLK_TIMEOUT */
+ 
+ 
++#ifdef __AROS__
+ /*
++** AROS: the byte-range locks as one flock() on the database file. A read-lock
++** on the shared range is LOCK_SH, and any write-lock (reserved, pending or
++** exclusive) is LOCK_EX: other processes do not read during a write
++** transaction. The lock belongs to a descriptor of the inode, not to pFile,
++** because all connections of this process share it.
++*/
++static int arosSetLock(unixFile *pFile, struct flock *pLock){
++  unixInodeInfo *pInode = pFile->pInode;
++  int op;
++  if( pLock->l_type==F_WRLCK ){
++    op = LOCK_EX;
++  }else if( pLock->l_type==F_UNLCK && pLock->l_len==0 ){
++    op = LOCK_UN;
++  }else if( pLock->l_type==F_UNLCK ? pLock->l_len==2 : pLock->l_start==SHARED_FIRST ){
++    op = LOCK_SH;  /* also when the pending and reserved bytes are released */
++  }else{
++    return 0;      /* the pending byte on the way to a SHARED lock */
++  }
++  if( pInode->hLock<0 ){
++    if( op==LOCK_UN ) return 0;
++    pInode->hLock = dup(pFile->h);
++    if( pInode->hLock<0 ) return -1;
++  }
++  return flock(pInode->hLock, op|LOCK_NB);
++}
++# undef osSetPosixAdvisoryLock
++# define osSetPosixAdvisoryLock(h,x,t) arosSetLock(t,x)
++#endif
++
++/*
+ ** Attempt to set a system-lock on the file pFile.  The lock is
+ ** described by pLock.
+ **
+@@ -41695,6 +41780,21 @@
+     got = osPread64(id->h, pBuf, cnt, offset);
+     SimulateIOError( got = -1 );
+ #else
++#ifdef __AROS__
++    /* AROS: the C library's lseek past the end of a file extends the file
++    ** with zeros (DOS cannot seek past the end), so a read there must not
++    ** seek at all. It is a short read of nothing, as POSIX reads it. The
++    ** pager reads the change counter at offset 24 of a database that may
++    ** still be empty; seeking would turn that database into 24 zero bytes
++    ** and every later open into "file is not a database". */
++    {
++      struct stat sStat;
++      if( osFstat(id->h, &sStat)==0 && offset>=(i64)sStat.st_size ){
++        got = 0;
++        break;
++      }
++    }
++#endif
+     newOffset = lseek(id->h, offset, SEEK_SET);
+     SimulateIOError( newOffset = -1 );
+     if( newOffset<0 ){
+@@ -45083,6 +45183,24 @@
+   path.nSymlink = 0;
+   path.nOut = nOut;
+   path.zOut = zOut;
++#ifdef __AROS__
++  /* AROS: a path that names a device or an assign ("HOME:Data/x") is
++  ** absolute. DOS resolves it from that name, not from the current
++  ** directory, and it carries no "." or ".." elements and no symbolic
++  ** link to follow here, so it is handed over unchanged. Prefixing the
++  ** current directory, or the leading '/' the element walk below adds,
++  ** would make it the parent of the current directory to DOS. */
++  {
++    const char *zColon = strchr(zPath, ':');
++    const char *zSlash = strchr(zPath, '/');
++    if( zColon && (zSlash==0 || zSlash>zColon) ){
++      size_t n = strlen(zPath);
++      if( n+1>(size_t)nOut ) return SQLITE_CANTOPEN_BKPT;
++      memcpy(zOut, zPath, n+1);
++      return SQLITE_OK;
++    }
++  }
++#endif
+   if( zPath[0]!='/' ){
+     char zPwd[SQLITE_MAX_PATHLEN+2];
+     if( osGetcwd(zPwd, sizeof(zPwd)-2)==0 ){
+@@ -62151,6 +62269,19 @@
+   }else if( memDb || memJM ){
+     pPager->journalMode = PAGER_JOURNALMODE_MEMORY;
+   }
++#ifdef __AROS__
++  /* AROS: DeleteFile() fails while any other task holds a lock on the
++  ** file, even for a moment (a stat() from a directory watcher, Workbench,
++  ** a file manager), where POSIX unlink() always succeeds. In DELETE mode
++  ** every commit ends by deleting the journal; a failed delete reports
++  ** SQLITE_IOERR_DELETE and the next reader rolls the committed transaction
++  ** back as a hot journal. TRUNCATE ends a commit through the open handle
++  ** instead (an empty journal is not hot), so it does not depend on what
++  ** other tasks do. PRAGMA journal_mode still selects any mode. */
++  else if( !tempFile ){
++    pPager->journalMode = PAGER_JOURNALMODE_TRUNCATE;
++  }
++#endif
+   /* pPager->xBusyHandler = 0; */
+   /* pPager->pBusyHandlerArg = 0; */
+   pPager->xReiniter = xReinit;

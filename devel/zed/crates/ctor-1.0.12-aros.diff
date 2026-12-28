@@ -1,0 +1,10 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -512,6 +512,7 @@
+             (any(
+                 target_os = "linux",
+                 target_os = "android",
++                target_os = "aros",
+                 target_os = "freebsd",
+                 target_os = "netbsd",
+                 target_os = "openbsd",

@@ -1,0 +1,2782 @@
+--- a/src/backend/libc/c.rs
++++ b/src/backend/libc/c.rs
+@@ -6,6 +6,9 @@
+ // things below.
+ pub(crate) use libc::*;
+ 
++#[cfg(target_os = "aros")]
++include!("c_aros.rs");
++
+ /// `PROC_SUPER_MAGIC`—The magic number for the procfs filesystem.
+ #[cfg(all(linux_kernel, target_env = "musl"))]
+ pub(crate) const PROC_SUPER_MAGIC: u32 = 0x0000_9fa0;
+--- a/src/backend/libc/c_aros.rs
++++ b/src/backend/libc/c_aros.rs
+@@ -0,0 +1,140 @@
++// AROS: what rustix names and the libc crate does not have. Included in c.rs,
++// where these items take precedence over the ones from libc.
++
++pub const ECHO: tcflag_t = 1;
++pub const ECHOE: tcflag_t = 2;
++pub const ECHOK: tcflag_t = 4;
++pub const ECHONL: tcflag_t = 8;
++
++pub const AF_APPLETALK: c_int = 16;
++pub const AF_BLUETOOTH: c_int = 36;
++pub const AF_DECnet: c_int = 12;
++pub const AF_IPX: c_int = 23;
++pub const AF_ISDN: c_int = 26;
++pub const AF_NETLINK: c_int = 38;
++pub const AF_SNA: c_int = 11;
++pub const BS0: tcflag_t = 0;
++pub const BS1: tcflag_t = 4096;
++pub const BSDLY: tcflag_t = 4096;
++pub const CLD_CONTINUED: c_int = 6;
++pub const CLD_DUMPED: c_int = 3;
++pub const CLD_EXITED: c_int = 1;
++pub const CLD_KILLED: c_int = 2;
++pub const CLD_STOPPED: c_int = 5;
++pub const CLD_TRAPPED: c_int = 4;
++pub const CR0: tcflag_t = 0;
++pub const CR1: tcflag_t = 256;
++pub const CR2: tcflag_t = 512;
++pub const CR3: tcflag_t = 768;
++pub const CRDLY: tcflag_t = 768;
++pub const EHOSTDOWN: c_int = 64;
++pub const EPFNOSUPPORT: c_int = 46;
++pub const ERESTART: c_int = -1;
++pub const ESHUTDOWN: c_int = 58;
++pub const ESOCKTNOSUPPORT: c_int = 44;
++pub const FF0: tcflag_t = 0;
++pub const FF1: tcflag_t = 16384;
++pub const FFDLY: tcflag_t = 16384;
++pub const IPPROTO_AH: c_int = 51;
++pub const IPPROTO_EGP: c_int = 8;
++pub const IPPROTO_ESP: c_int = 50;
++pub const IPPROTO_FRAGMENT: c_int = 44;
++pub const IPPROTO_GRE: c_int = 47;
++pub const IPPROTO_IDP: c_int = 22;
++pub const IPPROTO_PUP: c_int = 12;
++pub const IPPROTO_RAW: c_int = 255;
++pub const IPPROTO_ROUTING: c_int = 43;
++pub const IPPROTO_RSVP: c_int = 46;
++pub const IPPROTO_SCTP: c_int = 132;
++pub const IPPROTO_TP: c_int = 29;
++pub const IPPROTO_UDPLITE: c_int = 136;
++pub const IPV6_TCLASS: c_int = 36;
++pub const MAP_NORESERVE: c_int = 0x4000; // not in the mainline headers
++pub const MSG_CMSG_CLOEXEC: c_int = 262144;
++pub const NL0: tcflag_t = 0;
++pub const NL1: tcflag_t = 128;
++pub const NLDLY: tcflag_t = 128;
++pub const O_ASYNC: c_int = 8192;
++pub const POSIX_MADV_DONTNEED: c_int = 4; // not in the mainline headers
++pub const POSIX_MADV_NORMAL: c_int = 0; // not in the mainline headers
++pub const POSIX_MADV_RANDOM: c_int = 1; // not in the mainline headers
++pub const POSIX_MADV_SEQUENTIAL: c_int = 2; // not in the mainline headers
++pub const POSIX_MADV_WILLNEED: c_int = 3; // not in the mainline headers
++pub const RLIMIT_AS: c_int = 6;
++pub const RLIMIT_CORE: c_int = 0;
++pub const RLIMIT_CPU: c_int = 1;
++pub const RLIMIT_DATA: c_int = 2;
++pub const RLIMIT_FSIZE: c_int = 3;
++pub const RLIMIT_STACK: c_int = 5;
++pub const SCM_RIGHTS: c_int = 1;
++pub const SIGIO: c_int = 30; // not in the mainline headers
++pub const SIGWINCH: c_int = 27; // not in the mainline headers
++pub const SOCK_NONBLOCK: c_int = 536870912;
++pub const SO_DOMAIN: c_int = 4121;
++pub const TAB0: tcflag_t = 0;
++pub const TAB1: tcflag_t = 1024;
++pub const TAB2: tcflag_t = 2048;
++pub const TAB3: tcflag_t = 3072;
++pub const TABDLY: tcflag_t = 0o6000; // not in the mainline headers
++pub const TCIFLUSH: c_int = 0;
++pub const TCIOFF: c_int = 0;
++pub const TCIOFLUSH: c_int = 2;
++pub const TCION: c_int = 1;
++pub const TCOFLUSH: c_int = 1;
++pub const TCOOFF: c_int = 2;
++pub const TCOON: c_int = 3;
++pub const TIOCSWINSZ: c_ulong = 2148037735;
++pub const UTIME_NOW: c_long = (1 << 30) - 1; // not in the mainline headers
++pub const UTIME_OMIT: c_long = (1 << 30) - 2; // not in the mainline headers
++pub const VT0: tcflag_t = 0;
++pub const VT1: tcflag_t = 8192;
++pub const VTDLY: tcflag_t = 0o20000; // not in the mainline headers
++
++// Not in the mainline AROS C library: refused, not left undefined.
++unsafe fn refuse() -> c_int {
++    libc_errno::set_errno(libc_errno::Errno(ENOSYS));
++    -1
++}
++pub unsafe fn clock_getres(_clk_id: libc::clockid_t, _res: *mut libc::timespec) -> c_int { refuse() }
++/// Advice only: ignoring it is allowed.
++pub unsafe fn posix_madvise(_addr: *mut c_void, _len: size_t, _advice: c_int) -> c_int { 0 }
++pub unsafe fn sync() {}
++// AROS sys/socket.h aligns ancillary records with AROS_ALIGN (16 bytes on
++// aarch64). These helpers only describe buffers; they introduce no C symbols.
++#[cfg(all(target_os = "aros", target_arch = "aarch64"))]
++#[allow(non_snake_case)]
++mod aros_cmsg {
++    use super::*;
++    const fn aligned(n: usize) -> usize { (n + 15) & !15 }
++    pub const unsafe fn CMSG_SPACE(n: u32) -> usize {
++        aligned(core::mem::size_of::<cmsghdr>()) + aligned(n as usize)
++    }
++    pub const unsafe fn CMSG_LEN(n: u32) -> usize {
++        aligned(core::mem::size_of::<cmsghdr>()) + n as usize
++    }
++    pub unsafe fn CMSG_DATA(header: *const cmsghdr) -> *mut u8 {
++        (header as *mut u8).add(aligned(core::mem::size_of::<cmsghdr>()))
++    }
++    pub unsafe fn CMSG_FIRSTHDR(msg: *const msghdr) -> *mut cmsghdr {
++        if (*msg).msg_controllen as usize >= core::mem::size_of::<cmsghdr>() {
++            (*msg).msg_control.cast()
++        } else { core::ptr::null_mut() }
++    }
++    pub unsafe fn CMSG_NXTHDR(msg: *const msghdr, header: *const cmsghdr) -> *mut cmsghdr {
++        if header.is_null() { return CMSG_FIRSTHDR(msg); }
++        let next = (header as usize).checked_add(aligned((*header).cmsg_len as usize));
++        let end = ((*msg).msg_control as usize).checked_add((*msg).msg_controllen as usize);
++        match (next, end) {
++            (Some(next), Some(end)) if next.checked_add(aligned(core::mem::size_of::<cmsghdr>()))
++                .is_some_and(|header_end| header_end <= end) => next as *mut cmsghdr,
++            _ => core::ptr::null_mut(),
++        }
++    }
++}
++#[cfg(all(target_os = "aros", target_arch = "aarch64"))]
++pub use aros_cmsg::*;
++pub unsafe fn tcdrain(_fd: c_int) -> c_int { refuse() }
++pub unsafe fn tcflow(_fd: c_int, _action: c_int) -> c_int { refuse() }
++pub unsafe fn tcflush(_fd: c_int, _queue: c_int) -> c_int { refuse() }
++pub unsafe fn tcsendbreak(_fd: c_int, _duration: c_int) -> c_int { refuse() }
++pub unsafe fn tcgetsid(_fd: c_int) -> pid_t { refuse() as pid_t }
+--- a/src/backend/libc/event/syscalls.rs
++++ b/src/backend/libc/event/syscalls.rs
+@@ -477,7 +477,7 @@
+     unsafe { ret(c::port_send(borrowed_fd(port), events, userdata)) }
+ }
+ 
+-#[cfg(not(any(target_os = "redox", target_os = "wasi")))]
++#[cfg(not(any(target_os = "redox", target_os = "wasi", target_os = "aros")))]
+ pub(crate) fn pause() {
+     let r = unsafe { c::pause() };
+     let errno = libc_errno::errno().0;
+--- a/src/backend/libc/fs/dir.rs
++++ b/src/backend/libc/fs/dir.rs
+@@ -23,6 +23,7 @@
+     target_os = "vita",
+     target_os = "wasi",
+ )))]
++#[cfg(not(target_os = "aros"))]
+ use crate::fs::{fstatfs, StatFs};
+ #[cfg(not(any(solarish, target_os = "vita", target_os = "wasi")))]
+ use crate::fs::{fstatvfs, StatVfs};
+@@ -253,6 +254,7 @@
+         target_os = "wasi",
+     )))]
+     #[inline]
++    #[cfg(not(target_os = "aros"))]
+     pub fn statfs(&self) -> io::Result<StatFs> {
+         fstatfs(unsafe { BorrowedFd::borrow_raw(c::dirfd(self.libc_dir.as_ptr())) })
+     }
+--- a/src/backend/libc/fs/mod.rs
++++ b/src/backend/libc/fs/mod.rs
+@@ -12,6 +12,7 @@
+     target_os = "vita",
+     target_os = "wasi"
+ )))]
++#[cfg(not(target_os = "aros"))]
+ pub(crate) mod makedev;
+ #[cfg(not(windows))]
+ pub(crate) mod syscalls;
+--- a/src/backend/libc/fs/syscalls.rs
++++ b/src/backend/libc/fs/syscalls.rs
+@@ -48,6 +48,7 @@
+     target_os = "vita",
+     target_os = "wasi",
+ )))]
++#[cfg(not(target_os = "aros"))]
+ use crate::fs::StatFs;
+ #[cfg(not(any(target_os = "espidf", target_os = "horizon", target_os = "vita")))]
+ use crate::fs::Timestamps;
+@@ -162,6 +163,7 @@
+     #[cfg(any(
+         apple,
+         freebsdlike,
++        target_os = "aros",
+         all(target_os = "android", target_pointer_width = "32")
+     ))]
+     let mode: c::c_uint = mode.bits().into();
+@@ -170,6 +172,7 @@
+     #[cfg(not(any(
+         apple,
+         freebsdlike,
++        target_os = "aros",
+         all(target_os = "android", target_pointer_width = "32")
+     )))]
+     let mode: c::mode_t = mode.bits() as _;
+@@ -230,6 +233,7 @@
+     #[cfg(any(
+         apple,
+         freebsdlike,
++        target_os = "aros",
+         all(target_os = "android", target_pointer_width = "32")
+     ))]
+     let mode: c::c_uint = mode.bits().into();
+@@ -238,6 +242,7 @@
+     #[cfg(not(any(
+         apple,
+         freebsdlike,
++        target_os = "aros",
+         all(target_os = "android", target_pointer_width = "32")
+     )))]
+     let mode: c::mode_t = mode.bits() as _;
+@@ -264,12 +269,19 @@
+     target_os = "wasi",
+ )))]
+ #[inline]
++#[cfg(not(target_os = "aros"))]
+ pub(crate) fn statfs(filename: &CStr) -> io::Result<StatFs> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     unsafe {
+         let mut result = MaybeUninit::<StatFs>::uninit();
+         ret(c::statfs(c_str(filename), result.as_mut_ptr()))?;
+         Ok(result.assume_init())
+     }
++
++    }
+ }
+ 
+ #[cfg(not(target_os = "wasi"))]
+@@ -295,6 +307,12 @@
+     path: &CStr,
+     buf: (*mut u8, usize),
+ ) -> io::Result<usize> {
++    #[cfg(target_os = "aros")]
++    {
++        if borrowed_fd(dirfd) != c::AT_FDCWD { return Err(io::Errno::NOSYS); }
++        return ret_usize(c::readlink(c_str(path), buf.0.cast(), buf.1) as isize);
++    }
++    #[cfg(not(target_os = "aros"))]
+     ret_usize(c::readlinkat(borrowed_fd(dirfd), c_str(path), buf.0.cast(), buf.1) as isize)
+ }
+ 
+@@ -304,6 +322,12 @@
+ 
+ #[cfg(not(target_os = "redox"))]
+ pub(crate) fn mkdirat(dirfd: BorrowedFd<'_>, path: &CStr, mode: Mode) -> io::Result<()> {
++    #[cfg(target_os = "aros")]
++    {
++        if borrowed_fd(dirfd) != c::AT_FDCWD { return Err(io::Errno::NOSYS); }
++        return mkdir(path, mode);
++    }
++    #[cfg(not(target_os = "aros"))]
+     unsafe {
+         ret(c::mkdirat(
+             borrowed_fd(dirfd),
+@@ -821,6 +845,10 @@
+     access: Access,
+     flags: AtFlags,
+ ) -> io::Result<()> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     // macOS ≤ 10.9 lacks `faccessat`.
+     #[cfg(target_os = "macos")]
+     unsafe {
+@@ -863,6 +891,8 @@
+             bitflags_bits!(flags),
+         ))
+     }
++
++    }
+ }
+ 
+ #[cfg(target_os = "emscripten")]
+@@ -892,6 +922,10 @@
+     times: &Timestamps,
+     flags: AtFlags,
+ ) -> io::Result<()> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     // Old 32-bit version: libc has `utimensat` but it is not y2038 safe by
+     // default. But there may be a `__utimensat64` we can use.
+     #[cfg(all(fix_y2038, not(apple)))]
+@@ -1052,6 +1086,8 @@
+             }
+         }
+     }
++
++    }
+ }
+ 
+ #[cfg(all(fix_y2038, not(apple)))]
+@@ -1220,6 +1256,10 @@
+     mode: Mode,
+     dev: Dev,
+ ) -> io::Result<()> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     unsafe {
+         ret(c::mknodat(
+             borrowed_fd(dirfd),
+@@ -1228,6 +1268,8 @@
+             dev.try_into().map_err(|_e| io::Errno::PERM)?,
+         ))
+     }
++
++    }
+ }
+ 
+ #[cfg(linux_kernel)]
+@@ -1616,12 +1658,19 @@
+     target_os = "vita",
+     target_os = "wasi",
+ )))]
++#[cfg(not(target_os = "aros"))]
+ pub(crate) fn fstatfs(fd: BorrowedFd<'_>) -> io::Result<StatFs> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     let mut statfs = MaybeUninit::<StatFs>::uninit();
+     unsafe {
+         ret(c::fstatfs(borrowed_fd(fd), statfs.as_mut_ptr()))?;
+         Ok(statfs.assume_init())
+     }
++
++    }
+ }
+ 
+ #[cfg(not(target_os = "wasi"))]
+@@ -1655,6 +1704,10 @@
+ 
+ #[cfg(not(any(target_os = "espidf", target_os = "horizon", target_os = "vita")))]
+ pub(crate) fn futimens(fd: BorrowedFd<'_>, times: &Timestamps) -> io::Result<()> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     // Old 32-bit version: libc has `futimens` but it is not y2038 safe by
+     // default. But there may be a `__futimens64` we can use.
+     #[cfg(all(fix_y2038, not(apple)))]
+@@ -1716,6 +1769,8 @@
+             0,
+         ))
+     }
++
++    }
+ }
+ 
+ #[cfg(all(fix_y2038, not(apple)))]
+@@ -1766,6 +1821,10 @@
+     offset: u64,
+     len: u64,
+ ) -> io::Result<()> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     // Silently cast to `i64`; we'll get `EINVAL` if the value is negative.
+     let offset = offset as i64;
+     let len = len as i64;
+@@ -1797,6 +1856,8 @@
+             Err(io::Errno(err))
+         }
+     }
++
++    }
+ }
+ 
+ #[cfg(apple)]
+@@ -1846,7 +1907,13 @@
+     target_os = "vita",
+ )))]
+ pub(crate) fn fdatasync(fd: BorrowedFd<'_>) -> io::Result<()> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     unsafe { ret(c::fdatasync(borrowed_fd(fd))) }
++
++    }
+ }
+ 
+ pub(crate) fn ftruncate(fd: BorrowedFd<'_>, length: u64) -> io::Result<()> {
+--- a/src/backend/libc/fs/types.rs
++++ b/src/backend/libc/fs/types.rs
+@@ -797,6 +797,7 @@
+             target_os = "hurd",
+             target_os = "wasi",
+         )))]
++        #[cfg(not(target_os = "aros"))]
+         const KEEP_SIZE = bitcast!(c::FALLOC_FL_KEEP_SIZE);
+         /// `FALLOC_FL_PUNCH_HOLE`
+         #[cfg(not(any(
+@@ -807,6 +808,7 @@
+             target_os = "hurd",
+             target_os = "wasi",
+         )))]
++        #[cfg(not(target_os = "aros"))]
+         const PUNCH_HOLE = bitcast!(c::FALLOC_FL_PUNCH_HOLE);
+         /// `FALLOC_FL_NO_HIDE_STALE`
+         #[cfg(not(any(
+@@ -822,6 +824,7 @@
+             target_os = "linux",
+             target_os = "wasi",
+         )))]
++        #[cfg(not(target_os = "aros"))]
+         const NO_HIDE_STALE = bitcast!(c::FALLOC_FL_NO_HIDE_STALE);
+         /// `FALLOC_FL_COLLAPSE_RANGE`
+         #[cfg(not(any(
+@@ -833,6 +836,7 @@
+             target_os = "emscripten",
+             target_os = "wasi",
+         )))]
++        #[cfg(not(target_os = "aros"))]
+         const COLLAPSE_RANGE = bitcast!(c::FALLOC_FL_COLLAPSE_RANGE);
+         /// `FALLOC_FL_ZERO_RANGE`
+         #[cfg(not(any(
+@@ -844,6 +848,7 @@
+             target_os = "emscripten",
+             target_os = "wasi",
+         )))]
++        #[cfg(not(target_os = "aros"))]
+         const ZERO_RANGE = bitcast!(c::FALLOC_FL_ZERO_RANGE);
+         /// `FALLOC_FL_INSERT_RANGE`
+         #[cfg(not(any(
+@@ -855,6 +860,7 @@
+             target_os = "emscripten",
+             target_os = "wasi",
+         )))]
++        #[cfg(not(target_os = "aros"))]
+         const INSERT_RANGE = bitcast!(c::FALLOC_FL_INSERT_RANGE);
+         /// `FALLOC_FL_UNSHARE_RANGE`
+         #[cfg(not(any(
+@@ -866,6 +872,7 @@
+             target_os = "emscripten",
+             target_os = "wasi",
+         )))]
++        #[cfg(not(target_os = "aros"))]
+         const UNSHARE_RANGE = bitcast!(c::FALLOC_FL_UNSHARE_RANGE);
+ 
+         /// <https://docs.rs/bitflags/*/bitflags/#externally-defined-flags>
+@@ -906,10 +913,12 @@
+ 
+         /// `ST_NOSUID`
+         #[cfg(not(any(target_os = "espidf", target_os = "haiku", target_os = "horizon", target_os = "redox", target_os = "vita")))]
++        #[cfg(not(target_os = "aros"))]
+         const NOSUID = c::ST_NOSUID as u64;
+ 
+         /// `ST_RDONLY`
+         #[cfg(not(any(target_os = "espidf", target_os = "haiku", target_os = "horizon", target_os = "redox", target_os = "vita")))]
++        #[cfg(not(target_os = "aros"))]
+         const RDONLY = c::ST_RDONLY as u64;
+ 
+         /// `ST_RELATIME`
+@@ -1078,6 +1087,7 @@
+     target_os = "wasi",
+ )))]
+ #[allow(clippy::module_name_repetitions)]
++#[cfg(not(target_os = "aros"))]
+ pub type StatFs = c::statfs;
+ 
+ /// `struct statfs` for use with [`statfs`] and [`fstatfs`].
+@@ -1085,6 +1095,7 @@
+ /// [`statfs`]: crate::fs::statfs
+ /// [`fstatfs`]: crate::fs::fstatfs
+ #[cfg(linux_like)]
++#[cfg(not(target_os = "aros"))]
+ pub type StatFs = c::statfs64;
+ 
+ /// `fsid_t` for use with [`StatFs`].
+@@ -1099,6 +1110,7 @@
+     target_os = "vita",
+     target_os = "wasi",
+ )))]
++#[cfg(not(target_os = "aros"))]
+ pub type Fsid = c::fsid_t;
+ 
+ /// `struct statvfs` for use with [`statvfs`] and [`fstatvfs`].
+--- a/src/backend/libc/io/errno.rs
++++ b/src/backend/libc/io/errno.rs
+@@ -57,6 +57,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const ADV: Self = Self(c::EADV);
+     /// `EAFNOSUPPORT`
+     #[cfg(not(target_os = "l4re"))]
+@@ -82,6 +83,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const BADE: Self = Self(c::EBADE);
+     /// `EBADF`
+     pub const BADF: Self = Self(c::EBADF);
+@@ -98,6 +100,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const BADFD: Self = Self(c::EBADFD);
+     /// `EBADMSG`
+     #[cfg(not(any(windows, target_os = "l4re")))]
+@@ -115,6 +118,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const BADR: Self = Self(c::EBADR);
+     /// `EBADRPC`
+     #[cfg(bsd)]
+@@ -132,6 +136,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const BADRQC: Self = Self(c::EBADRQC);
+     /// `EBADSLT`
+     #[cfg(not(any(
+@@ -146,6 +151,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const BADSLT: Self = Self(c::EBADSLT);
+     /// `EBFONT`
+     #[cfg(not(any(
+@@ -160,6 +166,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const BFONT: Self = Self(c::EBFONT);
+     /// `EBUSY`
+     #[cfg(not(windows))]
+@@ -185,6 +192,7 @@
+         target_os = "vita",
+         target_os = "wasi"
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const CHRNG: Self = Self(c::ECHRNG);
+     /// `ECOMM`
+     #[cfg(not(any(
+@@ -199,6 +207,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const COMM: Self = Self(c::ECOMM);
+     /// `ECONNABORTED`
+     pub const CONNABORTED: Self = Self(c::ECONNABORTED);
+@@ -222,6 +231,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const DEADLOCK: Self = Self(c::EDEADLOCK);
+     /// `EDESTADDRREQ`
+     #[cfg(not(target_os = "l4re"))]
+@@ -250,6 +260,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const DOTDOT: Self = Self(c::EDOTDOT);
+     /// `EDQUOT`
+     pub const DQUOT: Self = Self(c::EDQUOT);
+@@ -287,6 +298,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const HWPOISON: Self = Self(c::EHWPOISON);
+     /// `EIDRM`
+     #[cfg(not(any(windows, target_os = "l4re")))]
+@@ -337,6 +349,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const ISNAM: Self = Self(c::EISNAM);
+     /// `EKEYEXPIRED`
+     #[cfg(not(any(
+@@ -354,6 +367,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const KEYEXPIRED: Self = Self(c::EKEYEXPIRED);
+     /// `EKEYREJECTED`
+     #[cfg(not(any(
+@@ -371,6 +385,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const KEYREJECTED: Self = Self(c::EKEYREJECTED);
+     /// `EKEYREVOKED`
+     #[cfg(not(any(
+@@ -388,6 +403,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const KEYREVOKED: Self = Self(c::EKEYREVOKED);
+     /// `EL2HLT`
+     #[cfg(not(any(
+@@ -401,6 +417,7 @@
+         target_os = "vita",
+         target_os = "wasi"
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const L2HLT: Self = Self(c::EL2HLT);
+     /// `EL2NSYNC`
+     #[cfg(not(any(
+@@ -414,6 +431,7 @@
+         target_os = "vita",
+         target_os = "wasi"
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const L2NSYNC: Self = Self(c::EL2NSYNC);
+     /// `EL3HLT`
+     #[cfg(not(any(
+@@ -427,6 +445,7 @@
+         target_os = "vita",
+         target_os = "wasi"
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const L3HLT: Self = Self(c::EL3HLT);
+     /// `EL3RST`
+     #[cfg(not(any(
+@@ -440,6 +459,7 @@
+         target_os = "vita",
+         target_os = "wasi"
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const L3RST: Self = Self(c::EL3RST);
+     /// `ELIBACC`
+     #[cfg(not(any(
+@@ -454,6 +474,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const LIBACC: Self = Self(c::ELIBACC);
+     /// `ELIBBAD`
+     #[cfg(not(any(
+@@ -468,6 +489,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const LIBBAD: Self = Self(c::ELIBBAD);
+     /// `ELIBEXEC`
+     #[cfg(not(any(
+@@ -481,6 +503,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const LIBEXEC: Self = Self(c::ELIBEXEC);
+     /// `ELIBMAX`
+     #[cfg(not(any(
+@@ -495,6 +518,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const LIBMAX: Self = Self(c::ELIBMAX);
+     /// `ELIBSCN`
+     #[cfg(not(any(
+@@ -509,6 +533,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const LIBSCN: Self = Self(c::ELIBSCN);
+     /// `ELNRNG`
+     #[cfg(not(any(
+@@ -522,6 +547,7 @@
+         target_os = "vita",
+         target_os = "wasi"
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const LNRNG: Self = Self(c::ELNRNG);
+     /// `ELOOP`
+     pub const LOOP: Self = Self(c::ELOOP);
+@@ -541,6 +567,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const MEDIUMTYPE: Self = Self(c::EMEDIUMTYPE);
+     /// `EMFILE`
+     pub const MFILE: Self = Self(c::EMFILE);
+@@ -571,6 +598,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const NAVAIL: Self = Self(c::ENAVAIL);
+     /// `ENEEDAUTH`
+     #[cfg(bsd)]
+@@ -598,6 +626,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const NOANO: Self = Self(c::ENOANO);
+     /// `ENOATTR`
+     #[cfg(any(bsd, target_os = "haiku"))]
+@@ -617,6 +646,7 @@
+         target_os = "vita",
+         target_os = "wasi"
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const NOCSI: Self = Self(c::ENOCSI);
+     /// `ENODATA`
+     #[cfg(not(any(
+@@ -652,6 +682,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const NOKEY: Self = Self(c::ENOKEY);
+     /// `ENOLCK`
+     #[cfg(not(any(windows, target_os = "l4re")))]
+@@ -674,6 +705,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const NOMEDIUM: Self = Self(c::ENOMEDIUM);
+     /// `ENOMEM`
+     #[cfg(not(windows))]
+@@ -697,6 +729,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const NONET: Self = Self(c::ENONET);
+     /// `ENOPKG`
+     #[cfg(not(any(
+@@ -711,6 +744,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const NOPKG: Self = Self(c::ENOPKG);
+     /// `ENOPROTOOPT`
+     #[cfg(not(target_os = "l4re"))]
+@@ -777,6 +811,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const NOTNAM: Self = Self(c::ENOTNAM);
+     /// `ENOTRECOVERABLE`
+     #[cfg(not(any(
+@@ -786,6 +821,7 @@
+         target_os = "haiku",
+         target_os = "l4re"
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const NOTRECOVERABLE: Self = Self(c::ENOTRECOVERABLE);
+     /// `ENOTSOCK`
+     #[cfg(not(target_os = "l4re"))]
+@@ -809,6 +845,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const NOTUNIQ: Self = Self(c::ENOTUNIQ);
+     /// `ENXIO`
+     #[cfg(not(windows))]
+@@ -826,6 +863,7 @@
+         target_os = "haiku",
+         target_os = "l4re"
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const OWNERDEAD: Self = Self(c::EOWNERDEAD);
+     /// `EPERM`
+     #[cfg(not(windows))]
+@@ -879,6 +917,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const REMCHG: Self = Self(c::EREMCHG);
+     /// `EREMOTE`
+     #[cfg(not(any(
+@@ -889,6 +928,7 @@
+         target_os = "vita",
+         target_os = "wasi"
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const REMOTE: Self = Self(c::EREMOTE);
+     /// `EREMOTEIO`
+     #[cfg(not(any(
+@@ -906,6 +946,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const REMOTEIO: Self = Self(c::EREMOTEIO);
+     /// `ERESTART`
+     #[cfg(not(any(
+@@ -939,6 +980,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const RFKILL: Self = Self(c::ERFKILL);
+     /// `EROFS`
+     #[cfg(not(windows))]
+@@ -984,6 +1026,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const SRMNT: Self = Self(c::ESRMNT);
+     /// `ESTALE`
+     pub const STALE: Self = Self(c::ESTALE);
+@@ -1000,6 +1043,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const STRPIPE: Self = Self(c::ESTRPIPE);
+     /// `ETIME`
+     #[cfg(not(any(
+@@ -1018,6 +1062,7 @@
+     pub const TOOBIG: Self = Self(c::E2BIG);
+     /// `ETOOMANYREFS`
+     #[cfg(not(any(target_os = "haiku", target_os = "l4re", target_os = "wasi")))]
++    #[cfg(not(target_os = "aros"))]
+     pub const TOOMANYREFS: Self = Self(c::ETOOMANYREFS);
+     /// `ETXTBSY`
+     #[cfg(not(windows))]
+@@ -1038,6 +1083,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const UCLEAN: Self = Self(c::EUCLEAN);
+     /// `EUNATCH`
+     #[cfg(not(any(
+@@ -1051,6 +1097,7 @@
+         target_os = "vita",
+         target_os = "wasi"
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const UNATCH: Self = Self(c::EUNATCH);
+     /// `EUSERS`
+     #[cfg(not(any(
+@@ -1080,6 +1127,7 @@
+         target_os = "vita",
+         target_os = "wasi",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const XFULL: Self = Self(c::EXFULL);
+ }
+ 
+--- a/src/backend/libc/io/syscalls.rs
++++ b/src/backend/libc/io/syscalls.rs
+@@ -73,6 +73,10 @@
+ 
+ #[cfg(not(any(target_os = "espidf", target_os = "horizon")))]
+ pub(crate) fn readv(fd: BorrowedFd<'_>, bufs: &mut [IoSliceMut<'_>]) -> io::Result<usize> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     unsafe {
+         ret_usize(c::readv(
+             borrowed_fd(fd),
+@@ -80,10 +84,16 @@
+             min(bufs.len(), MAX_IOV) as c::c_int,
+         ))
+     }
++
++    }
+ }
+ 
+ #[cfg(not(any(target_os = "espidf", target_os = "horizon")))]
+ pub(crate) fn writev(fd: BorrowedFd<'_>, bufs: &[IoSlice<'_>]) -> io::Result<usize> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     unsafe {
+         ret_usize(c::writev(
+             borrowed_fd(fd),
+@@ -91,6 +101,8 @@
+             min(bufs.len(), MAX_IOV) as c::c_int,
+         ))
+     }
++
++    }
+ }
+ 
+ #[cfg(not(any(
+@@ -108,6 +120,10 @@
+     bufs: &mut [IoSliceMut<'_>],
+     offset: u64,
+ ) -> io::Result<usize> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     // Silently cast; we'll get `EINVAL` if the value is negative.
+     let offset = offset as i64;
+ 
+@@ -122,6 +138,8 @@
+             offset,
+         ))
+     }
++
++    }
+ }
+ 
+ #[cfg(not(any(
+@@ -135,6 +153,10 @@
+     target_os = "vita",
+ )))]
+ pub(crate) fn pwritev(fd: BorrowedFd<'_>, bufs: &[IoSlice<'_>], offset: u64) -> io::Result<usize> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     // Silently cast; we'll get `EINVAL` if the value is negative.
+     let offset = offset as i64;
+ 
+@@ -149,6 +171,8 @@
+             offset,
+         ))
+     }
++
++    }
+ }
+ 
+ #[cfg(all(linux_kernel, not(target_os = "android")))]
+@@ -279,12 +303,18 @@
+     target_os = "wasi",
+ )))]
+ pub(crate) fn dup3(fd: BorrowedFd<'_>, new: &mut OwnedFd, flags: DupFlags) -> io::Result<()> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     unsafe {
+         ret_discarded_fd(c::dup3(
+             borrowed_fd(fd),
+             borrowed_fd(new.as_fd()),
+             bitflags_bits!(flags),
+         ))
++    }
++
+     }
+ }
+ 
+--- a/src/backend/libc/mm/types.rs
++++ b/src/backend/libc/mm/types.rs
+@@ -89,6 +89,7 @@
+             target_os = "hurd",
+             target_os = "nto",
+             target_os = "redox",
++            target_os = "aros",
+         )))]
+         const SHARED_VALIDATE = bitcast!(c::MAP_SHARED_VALIDATE);
+         /// `MAP_PRIVATE`
+@@ -103,6 +104,7 @@
+             target_os = "hurd",
+             target_os = "nto",
+             target_os = "redox",
++            target_os = "aros",
+         )))]
+         const DENYWRITE = bitcast!(c::MAP_DENYWRITE);
+         /// `MAP_FIXED`
+@@ -120,6 +122,7 @@
+             target_os = "hurd",
+             target_os = "nto",
+             target_os = "redox",
++            target_os = "aros",
+         )))]
+         const FIXED_NOREPLACE = bitcast!(c::MAP_FIXED_NOREPLACE);
+         /// `MAP_GROWSDOWN`
+@@ -132,6 +135,7 @@
+             target_os = "hurd",
+             target_os = "nto",
+             target_os = "redox",
++            target_os = "aros",
+         )))]
+         const GROWSDOWN = bitcast!(c::MAP_GROWSDOWN);
+         /// `MAP_HUGETLB`
+@@ -144,6 +148,7 @@
+             target_os = "hurd",
+             target_os = "nto",
+             target_os = "redox",
++            target_os = "aros",
+         )))]
+         const HUGETLB = bitcast!(c::MAP_HUGETLB);
+         /// `MAP_HUGE_2MB`
+@@ -159,6 +164,7 @@
+             target_os = "hurd",
+             target_os = "nto",
+             target_os = "redox",
++            target_os = "aros",
+         )))]
+         const HUGE_2MB = bitcast!(c::MAP_HUGE_2MB);
+         /// `MAP_HUGE_1GB`
+@@ -174,6 +180,7 @@
+             target_os = "hurd",
+             target_os = "nto",
+             target_os = "redox",
++            target_os = "aros",
+         )))]
+         const HUGE_1GB = bitcast!(c::MAP_HUGE_1GB);
+         /// `MAP_LOCKED`
+@@ -186,6 +193,7 @@
+             target_os = "hurd",
+             target_os = "nto",
+             target_os = "redox",
++            target_os = "aros",
+         )))]
+         const LOCKED = bitcast!(c::MAP_LOCKED);
+         /// `MAP_NOCORE`
+@@ -213,6 +221,7 @@
+             target_os = "hurd",
+             target_os = "nto",
+             target_os = "redox",
++            target_os = "aros",
+         )))]
+         const POPULATE = bitcast!(c::MAP_POPULATE);
+         /// `MAP_STACK`
+@@ -224,6 +233,7 @@
+             target_os = "haiku",
+             target_os = "hurd",
+             target_os = "redox",
++            target_os = "aros",
+         )))]
+         const STACK = bitcast!(c::MAP_STACK);
+         /// `MAP_PREFAULT_READ`
+@@ -246,6 +256,7 @@
+                 linux_kernel,
+                 any(target_arch = "mips", target_arch = "mips32r6", target_arch = "mips64", target_arch = "mips64r6"),
+             ),
++            target_os = "aros",
+         )))]
+         const SYNC = bitcast!(c::MAP_SYNC);
+         /// `MAP_UNINITIALIZED`
+--- a/src/backend/libc/net/addr.rs
++++ b/src/backend/libc/net/addr.rs
+@@ -22,7 +22,7 @@
+ #[doc(alias = "sockaddr_un")]
+ pub struct SocketAddrUnix {
+     pub(crate) unix: c::sockaddr_un,
+-    #[cfg(not(any(bsd, target_os = "haiku")))]
++    #[cfg(not(any(bsd, target_os = "aros", target_os = "haiku")))]
+     len: c::socklen_t,
+ }
+ 
+@@ -48,14 +48,14 @@
+             unix.sun_path[i] = *b as c::c_char;
+         }
+ 
+-        #[cfg(any(bsd, target_os = "haiku"))]
++        #[cfg(any(bsd, target_os = "aros", target_os = "haiku"))]
+         {
+             unix.sun_len = (offsetof_sun_path() + bytes.len()).try_into().unwrap();
+         }
+ 
+         Ok(Self {
+             unix,
+-            #[cfg(not(any(bsd, target_os = "haiku")))]
++            #[cfg(not(any(bsd, target_os = "aros", target_os = "haiku")))]
+             len: (offsetof_sun_path() + bytes.len()).try_into().unwrap(),
+         })
+     }
+@@ -76,7 +76,7 @@
+         let len = len.try_into().unwrap();
+         Ok(Self {
+             unix,
+-            #[cfg(not(any(bsd, target_os = "haiku")))]
++            #[cfg(not(any(bsd, target_os = "aros", target_os = "haiku")))]
+             len,
+         })
+     }
+@@ -96,7 +96,7 @@
+     pub fn new_unnamed() -> Self {
+         Self {
+             unix: Self::init(),
+-            #[cfg(not(any(bsd, target_os = "haiku")))]
++            #[cfg(not(any(bsd, target_os = "aros", target_os = "haiku")))]
+             len: offsetof_sun_path() as c::socklen_t,
+         }
+     }
+@@ -105,6 +105,7 @@
+         c::sockaddr_un {
+             #[cfg(any(
+                 bsd,
++                target_os = "aros",
+                 target_os = "aix",
+                 target_os = "haiku",
+                 target_os = "horizon",
+@@ -115,10 +116,11 @@
+             #[cfg(target_os = "vita")]
+             ss_len: 0,
+             sun_family: c::AF_UNIX as _,
+-            #[cfg(any(bsd, target_os = "horizon", target_os = "nto"))]
++            #[cfg(any(bsd, target_os = "aros", target_os = "horizon", target_os = "nto"))]
+             sun_path: [0; 104],
+             #[cfg(not(any(
+                 bsd,
++                target_os = "aros",
+                 target_os = "aix",
+                 target_os = "haiku",
+                 target_os = "horizon",
+@@ -206,11 +208,11 @@
+ 
+     #[inline]
+     pub(crate) fn addr_len(&self) -> SocketAddrLen {
+-        #[cfg(not(any(bsd, target_os = "haiku")))]
++        #[cfg(not(any(bsd, target_os = "aros", target_os = "haiku")))]
+         {
+             bitcast!(self.len)
+         }
+-        #[cfg(any(bsd, target_os = "haiku"))]
++        #[cfg(any(bsd, target_os = "aros", target_os = "haiku"))]
+         {
+             bitcast!(c::socklen_t::from(self.unix.sun_len))
+         }
+@@ -345,6 +347,7 @@
+     let z = c::sockaddr_un {
+         #[cfg(any(
+             bsd,
++            target_os = "aros",
+             target_os = "aix",
+             target_os = "haiku",
+             target_os = "horizon",
+@@ -356,6 +359,7 @@
+         ss_len: 0,
+         #[cfg(any(
+             bsd,
++            target_os = "aros",
+             target_os = "aix",
+             target_os = "espidf",
+             target_os = "haiku",
+@@ -366,6 +370,7 @@
+         sun_family: 0_u8,
+         #[cfg(not(any(
+             bsd,
++            target_os = "aros",
+             target_os = "aix",
+             target_os = "espidf",
+             target_os = "haiku",
+@@ -374,10 +379,11 @@
+             target_os = "vita"
+         )))]
+         sun_family: 0_u16,
+-        #[cfg(any(bsd, target_os = "horizon", target_os = "nto"))]
++        #[cfg(any(bsd, target_os = "aros", target_os = "horizon", target_os = "nto"))]
+         sun_path: [0; 104],
+         #[cfg(not(any(
+             bsd,
++            target_os = "aros",
+             target_os = "aix",
+             target_os = "haiku",
+             target_os = "horizon",
+--- a/src/backend/libc/net/ext.rs
++++ b/src/backend/libc/net/ext.rs
+@@ -80,6 +80,7 @@
+ pub(crate) const fn sockaddr_in6_new(
+     #[cfg(any(
+         bsd,
++        target_os = "aros",
+         target_os = "aix",
+         target_os = "espidf",
+         target_os = "haiku",
+@@ -97,6 +98,7 @@
+     c::sockaddr_in6 {
+         #[cfg(any(
+             bsd,
++            target_os = "aros",
+             target_os = "aix",
+             target_os = "espidf",
+             target_os = "haiku",
+--- a/src/backend/libc/net/msghdr.rs
++++ b/src/backend/libc/net/msghdr.rs
+@@ -50,6 +50,7 @@
+ /// Convert the value to a `socklen_t`.
+ #[cfg(any(
+     bsd,
++    target_os = "aros",
+     solarish,
+     target_env = "musl",
+     target_os = "aix",
+@@ -68,6 +69,7 @@
+ /// Convert the value to a `size_t`.
+ #[cfg(not(any(
+     bsd,
++    target_os = "aros",
+     solarish,
+     windows,
+     target_env = "musl",
+@@ -174,7 +176,7 @@
+ }
+ 
+ /// Create a zero-initialized message header struct value.
+-#[cfg(unix)]
++#[cfg(any(unix, target_os = "aros"))]
+ pub(crate) fn zero_msghdr() -> c::msghdr {
+     // SAFETY: We can't initialize all the fields by value because on some
+     // platforms the `msghdr` struct in the libc crate contains private padding
+--- a/src/backend/libc/net/read_sockaddr.rs
++++ b/src/backend/libc/net/read_sockaddr.rs
+@@ -21,6 +21,7 @@
+ pub(crate) struct sockaddr_header {
+     #[cfg(any(
+         bsd,
++        target_os = "aros",
+         target_os = "aix",
+         target_os = "espidf",
+         target_os = "haiku",
+@@ -30,6 +31,7 @@
+     sa_len: u8,
+     #[cfg(any(
+         bsd,
++        target_os = "aros",
+         target_os = "aix",
+         target_os = "espidf",
+         target_os = "haiku",
+@@ -39,6 +41,7 @@
+     sa_family: u8,
+     #[cfg(not(any(
+         bsd,
++        target_os = "aros",
+         target_os = "aix",
+         target_os = "espidf",
+         target_os = "haiku",
+@@ -59,6 +62,7 @@
+     let _ = c::sockaddr {
+         #[cfg(any(
+             bsd,
++            target_os = "aros",
+             target_os = "aix",
+             target_os = "espidf",
+             target_os = "haiku",
+@@ -69,6 +73,7 @@
+         sa_len: 0_u8,
+         #[cfg(any(
+             bsd,
++            target_os = "aros",
+             target_os = "aix",
+             target_os = "espidf",
+             target_os = "haiku",
+@@ -79,6 +84,7 @@
+         sa_family: 0_u8,
+         #[cfg(not(any(
+             bsd,
++            target_os = "aros",
+             target_os = "aix",
+             target_os = "espidf",
+             target_os = "haiku",
+--- a/src/backend/libc/net/send_recv.rs
++++ b/src/backend/libc/net/send_recv.rs
+@@ -25,6 +25,7 @@
+             target_os = "redox",
+             target_os = "vita",
+         )))]
++        #[cfg(not(target_os = "aros"))]
+         const CONFIRM = bitcast!(c::MSG_CONFIRM);
+         /// `MSG_DONTROUTE`
+         const DONTROUTE = bitcast!(c::MSG_DONTROUTE);
+@@ -47,6 +48,7 @@
+             target_os = "redox",
+             target_os = "vita",
+         )))]
++        #[cfg(not(target_os = "aros"))]
+         const MORE = bitcast!(c::MSG_MORE);
+         #[cfg(not(any(apple, windows, target_os = "redox", target_os = "vita")))]
+         /// `MSG_NOSIGNAL`
+@@ -100,6 +102,7 @@
+             target_os = "redox",
+             target_os = "vita",
+         )))]
++        #[cfg(not(target_os = "aros"))]
+         const ERRQUEUE = bitcast!(c::MSG_ERRQUEUE);
+         /// `MSG_OOB`
+         const OOB = bitcast!(c::MSG_OOB);
+--- a/src/backend/libc/net/syscalls.rs
++++ b/src/backend/libc/net/syscalls.rs
+@@ -293,6 +293,10 @@
+     target_os = "vita",
+ )))]
+ pub(crate) fn accept_with(sockfd: BorrowedFd<'_>, flags: SocketFlags) -> io::Result<OwnedFd> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     unsafe {
+         let owned_fd = ret_owned_fd(c::accept4(
+             borrowed_fd(sockfd),
+@@ -302,6 +306,8 @@
+         ))?;
+         Ok(owned_fd)
+     }
++
++    }
+ }
+ 
+ pub(crate) fn acceptfrom(sockfd: BorrowedFd<'_>) -> io::Result<(OwnedFd, Option<SocketAddrAny>)> {
+@@ -331,6 +337,10 @@
+     sockfd: BorrowedFd<'_>,
+     flags: SocketFlags,
+ ) -> io::Result<(OwnedFd, Option<SocketAddrAny>)> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     unsafe {
+         let mut addr = SocketAddrBuf::new();
+         let owned_fd = ret_owned_fd(c::accept4(
+@@ -340,6 +350,8 @@
+             flags.bits() as c::c_int,
+         ))?;
+         Ok((owned_fd, addr.into_any_option()))
++    }
++
+     }
+ }
+ 
+--- a/src/backend/libc/net/write_sockaddr.rs
++++ b/src/backend/libc/net/write_sockaddr.rs
+@@ -9,6 +9,7 @@
+     c::sockaddr_in {
+         #[cfg(any(
+             bsd,
++            target_os = "aros",
+             target_os = "aix",
+             target_os = "espidf",
+             target_os = "haiku",
+@@ -34,6 +35,7 @@
+ pub(crate) fn encode_sockaddr_v6(v6: &SocketAddrV6) -> c::sockaddr_in6 {
+     #[cfg(any(
+         bsd,
++        target_os = "aros",
+         target_os = "aix",
+         target_os = "espidf",
+         target_os = "haiku",
+@@ -53,6 +55,7 @@
+     }
+     #[cfg(not(any(
+         bsd,
++        target_os = "aros",
+         target_os = "aix",
+         target_os = "espidf",
+         target_os = "haiku",
+--- a/src/backend/libc/pipe/types.rs
++++ b/src/backend/libc/pipe/types.rs
+@@ -27,6 +27,7 @@
+             target_os = "redox",
+             target_os = "vita",
+         )))]
++        #[cfg(not(target_os = "aros"))]
+         const DIRECT = bitcast!(c::O_DIRECT);
+         /// `O_NONBLOCK`
+         const NONBLOCK = bitcast!(c::O_NONBLOCK);
+--- a/src/backend/libc/process/syscalls.rs
++++ b/src/backend/libc/process/syscalls.rs
+@@ -109,7 +109,7 @@
+ #[must_use]
+ pub(crate) fn getppid() -> Option<Pid> {
+     unsafe {
+-        let pid: i32 = c::getppid();
++        let pid: RawPid = c::getppid();
+         Pid::from_raw(pid)
+     }
+ }
+@@ -167,6 +167,10 @@
+ )))]
+ #[inline]
+ pub(crate) fn getpriority_user(uid: Uid) -> io::Result<i32> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     libc_errno::set_errno(libc_errno::Errno(0));
+     let r = unsafe { c::getpriority(c::PRIO_USER, uid.as_raw() as _) };
+     if libc_errno::errno().0 != 0 {
+@@ -174,6 +178,8 @@
+     } else {
+         Ok(r)
+     }
++
++    }
+ }
+ 
+ #[cfg(not(any(
+@@ -185,6 +191,10 @@
+ )))]
+ #[inline]
+ pub(crate) fn getpriority_pgrp(pgid: Option<Pid>) -> io::Result<i32> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     libc_errno::set_errno(libc_errno::Errno(0));
+     let r = unsafe { c::getpriority(c::PRIO_PGRP, Pid::as_raw(pgid) as _) };
+     if libc_errno::errno().0 != 0 {
+@@ -192,6 +202,8 @@
+     } else {
+         Ok(r)
+     }
++
++    }
+ }
+ 
+ #[cfg(not(any(
+@@ -203,6 +215,10 @@
+ )))]
+ #[inline]
+ pub(crate) fn getpriority_process(pid: Option<Pid>) -> io::Result<i32> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     libc_errno::set_errno(libc_errno::Errno(0));
+     let r = unsafe { c::getpriority(c::PRIO_PROCESS, Pid::as_raw(pid) as _) };
+     if libc_errno::errno().0 != 0 {
+@@ -210,6 +226,8 @@
+     } else {
+         Ok(r)
+     }
++
++    }
+ }
+ 
+ #[cfg(not(any(
+@@ -221,7 +239,13 @@
+ )))]
+ #[inline]
+ pub(crate) fn setpriority_user(uid: Uid, priority: i32) -> io::Result<()> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     unsafe { ret(c::setpriority(c::PRIO_USER, uid.as_raw() as _, priority)) }
++
++    }
+ }
+ 
+ #[cfg(not(any(
+@@ -233,6 +257,10 @@
+ )))]
+ #[inline]
+ pub(crate) fn setpriority_pgrp(pgid: Option<Pid>, priority: i32) -> io::Result<()> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     unsafe {
+         ret(c::setpriority(
+             c::PRIO_PGRP,
+@@ -240,6 +268,8 @@
+             priority,
+         ))
+     }
++
++    }
+ }
+ 
+ #[cfg(not(any(
+@@ -251,6 +281,10 @@
+ )))]
+ #[inline]
+ pub(crate) fn setpriority_process(pid: Option<Pid>, priority: i32) -> io::Result<()> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     unsafe {
+         ret(c::setpriority(
+             c::PRIO_PROCESS,
+@@ -258,6 +292,8 @@
+             priority,
+         ))
+     }
++
++    }
+ }
+ 
+ #[cfg(not(any(
+@@ -381,7 +417,7 @@
+ ) -> io::Result<Option<(Pid, WaitStatus)>> {
+     unsafe {
+         let mut status: c::c_int = 0;
+-        let pid = ret_c_int(c::waitpid(pid as _, &mut status, waitopts.bits() as _))?;
++        let pid = ret_pid_t(c::waitpid(pid as _, &mut status, waitopts.bits() as _))?;
+         Ok(Pid::from_raw(pid).map(|pid| (pid, WaitStatus::new(status as _))))
+     }
+ }
+@@ -420,6 +456,10 @@
+ )))]
+ #[inline]
+ fn _waitid_all(options: WaitIdOptions) -> io::Result<Option<WaitIdStatus>> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     // `waitid` can return successfully without initializing the struct (no
+     // children found when using `WNOHANG`)
+     let mut status = MaybeUninit::<c::siginfo_t>::zeroed();
+@@ -433,6 +473,8 @@
+     };
+ 
+     Ok(unsafe { cvt_waitid_status(status) })
++
++    }
+ }
+ 
+ #[cfg(not(any(
+@@ -446,6 +488,10 @@
+ )))]
+ #[inline]
+ fn _waitid_pid(pid: Pid, options: WaitIdOptions) -> io::Result<Option<WaitIdStatus>> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     // `waitid` can return successfully without initializing the struct (no
+     // children found when using `WNOHANG`)
+     let mut status = MaybeUninit::<c::siginfo_t>::zeroed();
+@@ -459,6 +505,8 @@
+     };
+ 
+     Ok(unsafe { cvt_waitid_status(status) })
++
++    }
+ }
+ 
+ #[cfg(not(any(
+@@ -472,6 +520,10 @@
+ )))]
+ #[inline]
+ fn _waitid_pgid(pgid: Option<Pid>, options: WaitIdOptions) -> io::Result<Option<WaitIdStatus>> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     // `waitid` can return successfully without initializing the struct (no
+     // children found when using `WNOHANG`)
+     let mut status = MaybeUninit::<c::siginfo_t>::zeroed();
+@@ -485,6 +537,8 @@
+     };
+ 
+     Ok(unsafe { cvt_waitid_status(status) })
++
++    }
+ }
+ 
+ #[cfg(target_os = "linux")]
+@@ -550,7 +604,7 @@
+ #[inline]
+ pub(crate) fn setsid() -> io::Result<Pid> {
+     unsafe {
+-        let pid = ret_c_int(c::setsid())?;
++        let pid = ret_pid_t(c::setsid())?;
+         Ok(Pid::from_raw_unchecked(pid))
+     }
+ }
+--- a/src/backend/libc/process/types.rs
++++ b/src/backend/libc/process/types.rs
+@@ -47,14 +47,17 @@
+         target_os = "haiku",
+         target_os = "nto",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     Rss = bitcast!(c::RLIMIT_RSS),
+     /// `RLIMIT_NPROC`
+     #[cfg(not(any(solarish, target_os = "cygwin", target_os = "haiku")))]
++    #[cfg(not(target_os = "aros"))]
+     Nproc = bitcast!(c::RLIMIT_NPROC),
+     /// `RLIMIT_NOFILE`
+     Nofile = bitcast!(c::RLIMIT_NOFILE),
+     /// `RLIMIT_MEMLOCK`
+     #[cfg(not(any(solarish, target_os = "aix", target_os = "cygwin", target_os = "haiku")))]
++    #[cfg(not(target_os = "aros"))]
+     Memlock = bitcast!(c::RLIMIT_MEMLOCK),
+     /// `RLIMIT_AS`
+     #[cfg(not(target_os = "openbsd"))]
+@@ -69,6 +72,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     Locks = bitcast!(c::RLIMIT_LOCKS),
+     /// `RLIMIT_SIGPENDING`
+     #[cfg(not(any(
+@@ -80,6 +84,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     Sigpending = bitcast!(c::RLIMIT_SIGPENDING),
+     /// `RLIMIT_MSGQUEUE`
+     #[cfg(not(any(
+@@ -91,6 +96,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     Msgqueue = bitcast!(c::RLIMIT_MSGQUEUE),
+     /// `RLIMIT_NICE`
+     #[cfg(not(any(
+@@ -102,6 +108,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     Nice = bitcast!(c::RLIMIT_NICE),
+     /// `RLIMIT_RTPRIO`
+     #[cfg(not(any(
+@@ -113,6 +120,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     Rtprio = bitcast!(c::RLIMIT_RTPRIO),
+     /// `RLIMIT_RTTIME`
+     #[cfg(not(any(
+@@ -126,6 +134,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     Rttime = bitcast!(c::RLIMIT_RTTIME),
+ }
+ 
+--- a/src/backend/libc/process/wait.rs
++++ b/src/backend/libc/process/wait.rs
+@@ -5,7 +5,9 @@
+ };
+ 
+ #[cfg(not(target_os = "horizon"))]
+-pub(crate) use c::{WCONTINUED, WUNTRACED};
++#[cfg(not(target_os = "aros"))]
++pub(crate) use c::WCONTINUED;
++pub(crate) use c::WUNTRACED;
+ 
+ #[cfg(not(any(
+     target_os = "cygwin",
+@@ -14,4 +16,5 @@
+     target_os = "redox",
+     target_os = "wasi",
+ )))]
++#[cfg(not(target_os = "aros"))]
+ pub(crate) use c::{WEXITED, WNOWAIT, WSTOPPED};
+--- a/src/backend/libc/time/syscalls.rs
++++ b/src/backend/libc/time/syscalls.rs
+@@ -265,6 +265,10 @@
+ )))]
+ #[inline]
+ pub(crate) fn clock_settime(id: ClockId, timespec: Timespec) -> io::Result<()> {
++    #[cfg(target_os = "aros")]
++    { Err(crate::io::Errno::NOSYS) }
++    #[cfg(not(target_os = "aros"))]
++    {
+     // Old 32-bit version: libc has `clock_gettime` but it is not y2038 safe by
+     // default. But there may be a `__clock_settime64` we can use.
+     #[cfg(fix_y2038)]
+@@ -289,6 +293,8 @@
+             id as c::clockid_t,
+             as_libc_timespec_ptr(&timespec),
+         ))
++    }
++
+     }
+ }
+ 
+--- a/src/event/mod.rs
++++ b/src/event/mod.rs
+@@ -11,7 +11,7 @@
+ mod eventfd;
+ #[cfg(bsd)]
+ pub mod kqueue;
+-#[cfg(not(any(windows, target_os = "redox", target_os = "wasi")))]
++#[cfg(not(any(windows, target_os = "redox", target_os = "wasi", target_os = "aros")))]
+ mod pause;
+ mod poll;
+ #[cfg(solarish)]
+@@ -27,7 +27,7 @@
+     target_os = "espidf"
+ ))]
+ pub use eventfd::{eventfd, EventfdFlags};
+-#[cfg(not(any(windows, target_os = "redox", target_os = "wasi")))]
++#[cfg(not(any(windows, target_os = "redox", target_os = "wasi", target_os = "aros")))]
+ pub use pause::*;
+ pub use poll::{poll, PollFd, PollFlags};
+ #[cfg(any(bsd, linux_kernel, windows, target_os = "wasi"))]
+--- a/src/fs/abs.rs
++++ b/src/fs/abs.rs
+@@ -14,6 +14,7 @@
+     target_os = "vita",
+     target_os = "wasi",
+ )))]
++#[cfg(not(target_os = "aros"))]
+ use crate::fs::StatFs;
+ #[cfg(not(any(target_os = "wasi")))]
+ use crate::fs::StatVfs;
+@@ -266,6 +267,7 @@
+     target_os = "wasi",
+ )))]
+ #[inline]
++#[cfg(not(target_os = "aros"))]
+ pub fn statfs<P: path::Arg>(path: P) -> io::Result<StatFs> {
+     path.into_with_c_str(backend::fs::syscalls::statfs)
+ }
+--- a/src/fs/fd.rs
++++ b/src/fs/fd.rs
+@@ -39,6 +39,7 @@
+     target_os = "vita",
+     target_os = "wasi",
+ )))]
++#[cfg(not(target_os = "aros"))]
+ use backend::fs::types::StatFs;
+ #[cfg(not(target_os = "wasi"))]
+ use backend::fs::types::StatVfs;
+@@ -178,6 +179,7 @@
+     target_os = "wasi",
+ )))]
+ #[inline]
++#[cfg(not(target_os = "aros"))]
+ pub fn fstatfs<Fd: AsFd>(fd: Fd) -> io::Result<StatFs> {
+     backend::fs::syscalls::fstatfs(fd.as_fd())
+ }
+--- a/src/fs/mod.rs
++++ b/src/fs/mod.rs
+@@ -43,6 +43,7 @@
+     target_os = "vita",
+     target_os = "wasi"
+ )))]
++#[cfg(not(target_os = "aros"))]
+ mod makedev;
+ #[cfg(any(linux_kernel, target_os = "freebsd"))]
+ mod memfd_create;
+@@ -109,6 +110,7 @@
+     target_os = "vita",
+     target_os = "wasi"
+ )))]
++#[cfg(not(target_os = "aros"))]
+ pub use makedev::*;
+ #[cfg(any(linux_kernel, target_os = "freebsd"))]
+ pub use memfd_create::memfd_create;
+--- a/src/ioctl/mod.rs
++++ b/src/ioctl/mod.rs
+@@ -316,6 +316,7 @@
+ // BSD, Haiku, Hurd, Redox, and Vita use `unsigned long`.
+ #[cfg(any(
+     bsd,
++    target_os = "aros",
+     target_os = "redox",
+     target_os = "haiku",
+     target_os = "horizon",
+--- a/src/maybe_polyfill/std/mod.rs
++++ b/src/maybe_polyfill/std/mod.rs
+@@ -27,6 +27,8 @@
+         pub use std::os::unix::io::{
+             AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd, RawFd,
+         };
++        #[cfg(all(target_os = "aros", not(unix)))]
++        pub use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
+     }
+ 
+     #[cfg(windows)]
+--- a/src/net/types.rs
++++ b/src/net/types.rs
+@@ -123,6 +123,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const AX25: Self = Self(c::AF_AX25 as _);
+     /// `AF_IPX`
+     #[cfg(not(any(
+@@ -157,6 +158,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const NETROM: Self = Self(c::AF_NETROM as _);
+     /// `AF_BRIDGE`
+     #[cfg(not(any(
+@@ -173,6 +175,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const BRIDGE: Self = Self(c::AF_BRIDGE as _);
+     /// `AF_ATMPVC`
+     #[cfg(not(any(
+@@ -189,6 +192,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const ATMPVC: Self = Self(c::AF_ATMPVC as _);
+     /// `AF_X25`
+     #[cfg(not(any(
+@@ -204,6 +208,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const X25: Self = Self(c::AF_X25 as _);
+     /// `AF_ROSE`
+     #[cfg(not(any(
+@@ -220,6 +225,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const ROSE: Self = Self(c::AF_ROSE as _);
+     /// `AF_DECnet`
+     #[cfg(not(any(
+@@ -245,6 +251,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const NETBEUI: Self = Self(c::AF_NETBEUI as _);
+     /// `AF_SECURITY`
+     #[cfg(not(any(
+@@ -261,6 +268,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const SECURITY: Self = Self(c::AF_SECURITY as _);
+     /// `AF_KEY`
+     #[cfg(not(any(
+@@ -276,6 +284,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const KEY: Self = Self(c::AF_KEY as _);
+     /// `AF_PACKET`
+     ///
+@@ -296,6 +305,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const PACKET: Self = Self(c::AF_PACKET as _);
+     /// `AF_ASH`
+     #[cfg(not(any(
+@@ -312,6 +322,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const ASH: Self = Self(c::AF_ASH as _);
+     /// `AF_ECONET`
+     #[cfg(not(any(
+@@ -328,6 +339,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const ECONET: Self = Self(c::AF_ECONET as _);
+     /// `AF_ATMSVC`
+     #[cfg(not(any(
+@@ -344,6 +356,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const ATMSVC: Self = Self(c::AF_ATMSVC as _);
+     /// `AF_RDS`
+     #[cfg(not(any(
+@@ -360,6 +373,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const RDS: Self = Self(c::AF_RDS as _);
+     /// `AF_SNA`
+     #[cfg(not(any(
+@@ -384,6 +398,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const IRDA: Self = Self(c::AF_IRDA as _);
+     /// `AF_PPPOX`
+     #[cfg(not(any(
+@@ -400,6 +415,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const PPPOX: Self = Self(c::AF_PPPOX as _);
+     /// `AF_WANPIPE`
+     #[cfg(not(any(
+@@ -416,6 +432,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const WANPIPE: Self = Self(c::AF_WANPIPE as _);
+     /// `AF_LLC`
+     #[cfg(not(any(
+@@ -432,6 +449,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const LLC: Self = Self(c::AF_LLC as _);
+     /// `AF_CAN`
+     #[cfg(not(any(
+@@ -448,6 +466,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const CAN: Self = Self(c::AF_CAN as _);
+     /// `AF_TIPC`
+     #[cfg(not(any(
+@@ -464,6 +483,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const TIPC: Self = Self(c::AF_TIPC as _);
+     /// `AF_BLUETOOTH`
+     #[cfg(not(any(
+@@ -494,6 +514,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const IUCV: Self = Self(c::AF_IUCV as _);
+     /// `AF_RXRPC`
+     #[cfg(not(any(
+@@ -510,6 +531,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const RXRPC: Self = Self(c::AF_RXRPC as _);
+     /// `AF_ISDN`
+     #[cfg(not(any(
+@@ -540,6 +562,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const PHONET: Self = Self(c::AF_PHONET as _);
+     /// `AF_IEEE802154`
+     #[cfg(not(any(
+@@ -556,6 +579,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const IEEE802154: Self = Self(c::AF_IEEE802154 as _);
+     /// `AF_802`
+     #[cfg(solarish)]
+@@ -816,6 +840,7 @@
+         target_os = "horizon",
+         target_os = "vita"
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const IGMP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_IGMP as _));
+     /// `IPPROTO_IPIP`
+     #[cfg(not(any(
+@@ -827,6 +852,7 @@
+         target_os = "redox",
+         target_os = "vita"
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const IPIP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_IPIP as _));
+     /// `IPPROTO_TCP`
+     pub const TCP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_TCP as _));
+@@ -888,6 +914,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const DCCP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_DCCP as _));
+     /// `IPPROTO_IPV6`
+     pub const IPV6: Protocol = Protocol(new_raw_protocol(c::IPPROTO_IPV6 as _));
+@@ -949,6 +976,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const MTP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_MTP as _));
+     /// `IPPROTO_BEETPH`
+     #[cfg(not(any(
+@@ -964,6 +992,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const BEETPH: Protocol = Protocol(new_raw_protocol(c::IPPROTO_BEETPH as _));
+     /// `IPPROTO_ENCAP`
+     #[cfg(not(any(
+@@ -977,6 +1006,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const ENCAP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_ENCAP as _));
+     /// `IPPROTO_PIM`
+     #[cfg(not(any(
+@@ -989,6 +1019,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const PIM: Protocol = Protocol(new_raw_protocol(c::IPPROTO_PIM as _));
+     /// `IPPROTO_COMP`
+     #[cfg(not(any(
+@@ -1004,6 +1035,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const COMP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_COMP as _));
+     /// `IPPROTO_SCTP`
+     #[cfg(not(any(
+@@ -1051,6 +1083,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const MPLS: Protocol = Protocol(new_raw_protocol(c::IPPROTO_MPLS as _));
+     /// `IPPROTO_ETHERNET`
+     #[cfg(linux_kernel)]
+@@ -1074,6 +1107,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const MPTCP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_MPTCP as _));
+     /// `IPPROTO_FRAGMENT`
+     #[cfg(not(any(
+@@ -1102,6 +1136,7 @@
+         target_os = "redox",
+         target_os = "vita",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const MH: Protocol = Protocol(new_raw_protocol(c::IPPROTO_MH as _));
+     /// `IPPROTO_ROUTING`
+     #[cfg(not(any(
+--- a/src/path/arg.rs
++++ b/src/path/arg.rs
+@@ -19,6 +19,8 @@
+ use std::os::hermit::ext::ffi::{OsStrExt, OsStringExt};
+ #[cfg(all(feature = "std", unix))]
+ use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
++#[cfg(all(feature = "std", target_os = "aros", not(unix)))]
++use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
+ #[cfg(all(feature = "std", target_os = "vxworks"))]
+ use std::os::vxworks::ext::ffi::{OsStrExt, OsStringExt};
+ #[cfg(all(
+--- a/src/path/dec_int.rs
++++ b/src/path/dec_int.rs
+@@ -14,6 +14,8 @@
+ use core::num::{NonZeroU8, NonZeroUsize};
+ #[cfg(all(feature = "std", unix))]
+ use std::os::unix::ffi::OsStrExt;
++#[cfg(all(feature = "std", target_os = "aros", not(unix)))]
++use std::os::unix::ffi::OsStrExt;
+ #[cfg(all(
+     feature = "std",
+     target_os = "wasi",
+--- a/src/pid.rs
++++ b/src/pid.rs
+@@ -2,10 +2,18 @@
+ 
+ #![allow(unsafe_code)]
+ 
+-use core::{fmt, num::NonZeroI32};
++use core::fmt;
++#[cfg(not(target_os = "aros"))]
++use core::num::NonZeroI32;
++#[cfg(target_os = "aros")]
++use core::num::NonZeroIsize as NonZeroI32;
+ 
+ /// A process identifier as a raw integer.
++#[cfg(not(target_os = "aros"))]
+ pub type RawPid = i32;
++/// Native AROS process identifiers preserve the pointer-sized `pid_t`.
++#[cfg(target_os = "aros")]
++pub type RawPid = isize;
+ 
+ /// `pid_t`—A non-zero Unix process ID.
+ ///
+@@ -69,7 +77,7 @@
+         let id = child.id();
+         // SAFETY: We know the returned ID is valid because it came directly
+         // from an OS API.
+-        unsafe { Self::from_raw_unchecked(id as i32) }
++        unsafe { Self::from_raw_unchecked(id as RawPid) }
+     }
+ 
+     /// Converts a `Pid` into a `NonZeroI32`.
+--- a/src/pipe.rs
++++ b/src/pipe.rs
+@@ -43,7 +43,7 @@
+     target_os = "vita",
+     target_os = "wasi",
+ )))]
+-pub const PIPE_BUF: usize = c::PIPE_BUF;
++pub const PIPE_BUF: usize = c::PIPE_BUF as usize;
+ 
+ /// `pipe()`—Creates a pipe.
+ ///
+--- a/src/process/ioctl.rs
++++ b/src/process/ioctl.rs
+@@ -22,17 +22,35 @@
+ /// [FreeBSD]: https://man.freebsd.org/cgi/man.cgi?query=tty&sektion=4
+ /// [NetBSD]: https://man.netbsd.org/tty.4
+ /// [OpenBSD]: https://man.openbsd.org/tty.4
+-#[cfg(not(any(windows, target_os = "aix", target_os = "redox", target_os = "wasi")))]
++#[cfg(not(any(
++    windows,
++    target_os = "aix",
++    target_os = "aros",
++    target_os = "redox",
++    target_os = "wasi"
++)))]
+ #[inline]
+ #[doc(alias = "TIOCSCTTY")]
+ pub fn ioctl_tiocsctty<Fd: AsFd>(fd: Fd) -> io::Result<()> {
+     unsafe { ioctl::ioctl(fd, Tiocsctty) }
+ }
+ 
+-#[cfg(not(any(windows, target_os = "aix", target_os = "redox", target_os = "wasi")))]
++#[cfg(not(any(
++    windows,
++    target_os = "aix",
++    target_os = "aros",
++    target_os = "redox",
++    target_os = "wasi"
++)))]
+ struct Tiocsctty;
+ 
+-#[cfg(not(any(windows, target_os = "aix", target_os = "redox", target_os = "wasi")))]
++#[cfg(not(any(
++    windows,
++    target_os = "aix",
++    target_os = "aros",
++    target_os = "redox",
++    target_os = "wasi"
++)))]
+ unsafe impl ioctl::Ioctl for Tiocsctty {
+     type Output = ();
+ 
+@@ -55,7 +73,13 @@
+ }
+ 
+ #[test]
+-#[cfg(not(any(windows, target_os = "aix", target_os = "redox", target_os = "wasi")))]
++#[cfg(not(any(
++    windows,
++    target_os = "aix",
++    target_os = "aros",
++    target_os = "redox",
++    target_os = "wasi"
++)))]
+ fn tiocsctty_argument_is_zero() {
+     use crate::ioctl::Ioctl;
+ 
+--- a/src/process/wait.rs
++++ b/src/process/wait.rs
+@@ -34,6 +34,7 @@
+         ///
+         /// [`Signal::Cont`]: crate::process::Signal::Cont
+         #[cfg(not(target_os = "horizon"))]
++        #[cfg(not(target_os = "aros"))]
+         const CONTINUED = bitcast!(backend::process::wait::WCONTINUED);
+ 
+         /// <https://docs.rs/bitflags/*/bitflags/#externally-defined-flags>
+@@ -58,15 +59,19 @@
+         /// [`Signal::Cont`].
+         ///
+         /// [`Signal::Cont`]: crate::process::Signal::Cont
++        #[cfg(not(target_os = "aros"))]
+         const CONTINUED = bitcast!(backend::process::wait::WCONTINUED);
+         /// Wait for processed that have exited.
+         #[cfg(not(target_os = "cygwin"))]
++        #[cfg(not(target_os = "aros"))]
+         const EXITED = bitcast!(backend::process::wait::WEXITED);
+         /// Keep processed in a waitable state.
+         #[cfg(not(target_os = "cygwin"))]
++        #[cfg(not(target_os = "aros"))]
+         const NOWAIT = bitcast!(backend::process::wait::WNOWAIT);
+         /// Wait for processes that have been stopped.
+         #[cfg(not(target_os = "cygwin"))]
++        #[cfg(not(target_os = "aros"))]
+         const STOPPED = bitcast!(backend::process::wait::WSTOPPED);
+ 
+         /// <https://docs.rs/bitflags/*/bitflags/#externally-defined-flags>
+@@ -337,6 +342,9 @@
+         // `waitid` call always has a valid `si_status` value.
+         //
+         // [specifies]: https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/signal.h.html
++        #[cfg(target_os = "aros")]
++        { self.0.si_status }
++        #[cfg(not(target_os = "aros"))]
+         unsafe { self.0.si_status() }
+     }
+ }
+--- a/src/signal.rs
++++ b/src/signal.rs
+@@ -108,6 +108,7 @@
+             ),
+         ),
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const STKFLT: Self = Self(unsafe { NonZeroI32::new_unchecked(c::SIGSTKFLT) });
+     /// `SIGCHLD`
+     #[cfg(not(target_os = "vita"))]
+@@ -160,6 +161,7 @@
+         target_os = "vita"
+     )))]
+     #[doc(alias = "PWR")]
++    #[cfg(not(target_os = "aros"))]
+     pub const POWER: Self = Self(unsafe { NonZeroI32::new_unchecked(c::SIGPWR) });
+     /// `SIGSYS`, aka `SIGUNUSED`
+     #[doc(alias = "UNUSED")]
+@@ -329,6 +331,7 @@
+                     ),
+                 )
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             c::SIGSTKFLT => Some(Self::STKFLT),
+             #[cfg(not(target_os = "vita"))]
+             c::SIGCHLD => Some(Self::CHILD),
+@@ -363,6 +366,7 @@
+                 target_os = "hurd",
+                 target_os = "vita"
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             c::SIGPWR => Some(Self::POWER),
+             c::SIGSYS => Some(Self::SYS),
+             #[cfg(any(
+@@ -437,6 +441,7 @@
+                     ),
+                 ),
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             Self::STKFLT => "Signal::STKFLT".fmt(f),
+             #[cfg(not(target_os = "vita"))]
+             Self::CHILD => "Signal::CHILD".fmt(f),
+@@ -471,6 +476,7 @@
+                 target_os = "hurd",
+                 target_os = "vita"
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             Self::POWER => "Signal::POWER".fmt(f),
+             Self::SYS => "Signal::SYS".fmt(f),
+             #[cfg(any(
+--- a/src/termios/ioctl.rs
++++ b/src/termios/ioctl.rs
+@@ -23,6 +23,7 @@
+ /// [OpenBSD]: https://man.openbsd.org/tty.4
+ #[cfg(not(any(
+     windows,
++    target_os = "aros",
+     target_os = "horizon",
+     target_os = "redox",
+     target_os = "wasi"
+@@ -51,6 +52,7 @@
+ /// [OpenBSD]: https://man.openbsd.org/tty.4
+ #[cfg(not(any(
+     windows,
++    target_os = "aros",
+     target_os = "horizon",
+     target_os = "redox",
+     target_os = "wasi"
+--- a/src/termios/types.rs
++++ b/src/termios/types.rs
+@@ -60,22 +60,44 @@
+     ///
+     /// On Linux and BSDs, this is the arbitrary integer speed value. On all
+     /// other platforms, this is the encoded speed value.
+-    #[cfg(not(any(solarish, all(libc, target_env = "newlib"), target_os = "aix")))]
++    #[cfg(not(any(
++        solarish,
++        all(libc, target_env = "newlib"),
++        target_os = "aix",
++        target_os = "aros"
++    )))]
+     pub(crate) input_speed: c::speed_t,
+ 
+     /// See the `output_speed` and `set_output_seed` functions.
+     ///
+     /// On Linux and BSDs, this is the integer speed value. On all other
+     /// platforms, this is the encoded speed value.
+-    #[cfg(not(any(solarish, all(libc, target_env = "newlib"), target_os = "aix")))]
++    #[cfg(not(any(
++        solarish,
++        all(libc, target_env = "newlib"),
++        target_os = "aix",
++        target_os = "aros"
++    )))]
+     pub(crate) output_speed: c::speed_t,
+ 
++    /// The C library's private part of `struct termios`, which holds the
++    /// speeds on AROS (`char internal[64]` in the SDK's `<termios.h>`).
++    #[cfg(target_os = "aros")]
++    pub(crate) internal: [u8; 64],
++
+     /// How are various special control codes handled?
+     #[doc(alias = "c_cc")]
+     #[cfg(target_os = "haiku")]
+     pub special_codes: SpecialCodes,
+ }
+ 
++// The structure is passed to the C library as its `struct termios`.
++#[cfg(target_os = "aros")]
++const _: () = {
++    assert!(core::mem::size_of::<Termios>() == core::mem::size_of::<c::termios>());
++    assert!(core::mem::align_of::<Termios>() == core::mem::align_of::<c::termios>());
++};
++
+ impl Termios {
+     /// `cfmakeraw(self)`—Set a `Termios` value to the settings for “raw” mode.
+     ///
+@@ -106,7 +128,12 @@
+         }
+ 
+         // On illumos, `input_speed` is not present.
+-        #[cfg(any(solarish, all(libc, target_env = "newlib"), target_os = "aix"))]
++        #[cfg(any(
++            solarish,
++            all(libc, target_env = "newlib"),
++            target_os = "aix",
++            target_os = "aros"
++        ))]
+         unsafe {
+             speed::decode(c::cfgetispeed(crate::utils::as_ptr(self).cast())).unwrap()
+         }
+@@ -117,7 +144,8 @@
+             bsd,
+             solarish,
+             all(libc, target_env = "newlib"),
+-            target_os = "aix"
++            target_os = "aix",
++            target_os = "aros"
+         )))]
+         {
+             speed::decode(self.input_speed).unwrap()
+@@ -139,7 +167,12 @@
+         }
+ 
+         // On illumos, `output_speed` is not present.
+-        #[cfg(any(solarish, all(libc, target_env = "newlib"), target_os = "aix"))]
++        #[cfg(any(
++            solarish,
++            all(libc, target_env = "newlib"),
++            target_os = "aix",
++            target_os = "aros"
++        ))]
+         unsafe {
+             speed::decode(c::cfgetospeed(crate::utils::as_ptr(self).cast())).unwrap()
+         }
+@@ -150,7 +183,8 @@
+             bsd,
+             solarish,
+             all(libc, target_env = "newlib"),
+-            target_os = "aix"
++            target_os = "aix",
++            target_os = "aros"
+         )))]
+         {
+             speed::decode(self.output_speed).unwrap()
+@@ -292,6 +326,7 @@
+ 
+         /// `IMAXBEL`
+         #[cfg(not(any(target_os = "haiku", target_os = "redox")))]
++        #[cfg(not(target_os = "aros"))]
+         const IMAXBEL = c::IMAXBEL;
+ 
+         /// `IUTF8`
+@@ -305,6 +340,7 @@
+             target_os = "hurd",
+             target_os = "redox",
+         )))]
++        #[cfg(not(target_os = "aros"))]
+         const IUTF8 = c::IUTF8;
+ 
+         /// <https://docs.rs/bitflags/*/bitflags/#externally-defined-flags>
+@@ -328,6 +364,7 @@
+             target_os = "netbsd",
+             target_os = "redox",
+         )))]
++        #[cfg(not(target_os = "aros"))]
+         const OLCUC = c::OLCUC;
+ 
+         /// `ONLCR`
+@@ -502,6 +539,7 @@
+             target_os = "haiku",
+             target_os = "redox",
+         )))]
++        #[cfg(not(target_os = "aros"))]
+         const XTABS = c::XTABS;
+ 
+         /// `BSDLY`
+@@ -648,6 +686,7 @@
+ 
+         /// `CRTSCTS`
+         #[cfg(not(any(target_os = "aix", target_os = "nto", target_os = "redox")))]
++        #[cfg(not(target_os = "aros"))]
+         const CRTSCTS = c::CRTSCTS;
+ 
+         /// `CMSPAR`
+@@ -661,6 +700,7 @@
+             target_os = "nto",
+             target_os = "redox",
+         )))]
++        #[cfg(not(target_os = "aros"))]
+         const CMSPAR = c::CMSPAR;
+ 
+         /// <https://docs.rs/bitflags/*/bitflags/#externally-defined-flags>
+@@ -679,22 +719,27 @@
+ 
+         /// `ECHOCTL`
+         #[cfg(not(target_os = "redox"))]
++        #[cfg(not(target_os = "aros"))]
+         const ECHOCTL = c::ECHOCTL;
+ 
+         /// `ECHOPRT`
+         #[cfg(not(any(target_os = "cygwin", target_os = "nto", target_os = "redox")))]
++        #[cfg(not(target_os = "aros"))]
+         const ECHOPRT = c::ECHOPRT;
+ 
+         /// `ECHOKE`
+         #[cfg(not(target_os = "redox"))]
++        #[cfg(not(target_os = "aros"))]
+         const ECHOKE = c::ECHOKE;
+ 
+         /// `FLUSHO`
+         #[cfg(not(any(target_os = "nto", target_os = "redox")))]
++        #[cfg(not(target_os = "aros"))]
+         const FLUSHO = c::FLUSHO;
+ 
+         /// `PENDIN`
+         #[cfg(not(any(target_os = "cygwin", target_os = "nto", target_os = "redox")))]
++        #[cfg(not(target_os = "aros"))]
+         const PENDIN = c::PENDIN;
+ 
+         /// `EXTPROC`
+@@ -705,6 +750,7 @@
+             target_os = "nto",
+             target_os = "redox",
+         )))]
++        #[cfg(not(target_os = "aros"))]
+         const EXTPROC = c::EXTPROC;
+ 
+         /// `ISIG`
+@@ -925,10 +971,13 @@
+             c::B19200 => Some(19200),
+             c::B38400 => Some(38400),
+             #[cfg(not(target_os = "aix"))]
++            #[cfg(not(target_os = "aros"))]
+             c::B57600 => Some(57600),
+             #[cfg(not(target_os = "aix"))]
++            #[cfg(not(target_os = "aros"))]
+             c::B115200 => Some(115_200),
+             #[cfg(not(any(target_os = "aix", target_os = "nto")))]
++            #[cfg(not(target_os = "aros"))]
+             c::B230400 => Some(230_400),
+             #[cfg(not(any(
+                 apple,
+@@ -937,6 +986,7 @@
+                 target_os = "nto",
+                 target_os = "openbsd"
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             c::B460800 => Some(460_800),
+             #[cfg(not(any(
+                 bsd,
+@@ -945,6 +995,7 @@
+                 target_os = "haiku",
+                 target_os = "nto"
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             c::B500000 => Some(500_000),
+             #[cfg(not(any(
+                 bsd,
+@@ -953,6 +1004,7 @@
+                 target_os = "haiku",
+                 target_os = "nto"
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             c::B576000 => Some(576_000),
+             #[cfg(not(any(
+                 apple,
+@@ -961,6 +1013,7 @@
+                 target_os = "nto",
+                 target_os = "openbsd"
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             c::B921600 => Some(921_600),
+             #[cfg(not(any(
+                 bsd,
+@@ -969,6 +1022,7 @@
+                 target_os = "nto",
+                 target_os = "solaris"
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             c::B1000000 => Some(1_000_000),
+             #[cfg(not(any(
+                 bsd,
+@@ -977,6 +1031,7 @@
+                 target_os = "nto",
+                 target_os = "solaris"
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             c::B1152000 => Some(1_152_000),
+             #[cfg(not(any(
+                 bsd,
+@@ -985,6 +1040,7 @@
+                 target_os = "nto",
+                 target_os = "solaris"
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             c::B1500000 => Some(1_500_000),
+             #[cfg(not(any(
+                 bsd,
+@@ -993,6 +1049,7 @@
+                 target_os = "nto",
+                 target_os = "solaris"
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             c::B2000000 => Some(2_000_000),
+             #[cfg(not(any(
+                 target_arch = "sparc",
+@@ -1003,6 +1060,7 @@
+                 target_os = "nto",
+                 target_os = "solaris",
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             c::B2500000 => Some(2_500_000),
+             #[cfg(not(any(
+                 target_arch = "sparc",
+@@ -1013,6 +1071,7 @@
+                 target_os = "nto",
+                 target_os = "solaris",
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             c::B3000000 => Some(3_000_000),
+             #[cfg(not(any(
+                 target_arch = "sparc",
+@@ -1024,6 +1083,7 @@
+                 target_os = "nto",
+                 target_os = "solaris",
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             c::B3500000 => Some(3_500_000),
+             #[cfg(not(any(
+                 target_arch = "sparc",
+@@ -1035,6 +1095,7 @@
+                 target_os = "nto",
+                 target_os = "solaris",
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             c::B4000000 => Some(4_000_000),
+             _ => None,
+         }
+@@ -1062,10 +1123,13 @@
+             19200 => Some(c::B19200),
+             38400 => Some(c::B38400),
+             #[cfg(not(target_os = "aix"))]
++            #[cfg(not(target_os = "aros"))]
+             57600 => Some(c::B57600),
+             #[cfg(not(target_os = "aix"))]
++            #[cfg(not(target_os = "aros"))]
+             115_200 => Some(c::B115200),
+             #[cfg(not(any(target_os = "aix", target_os = "nto")))]
++            #[cfg(not(target_os = "aros"))]
+             230_400 => Some(c::B230400),
+             #[cfg(not(any(
+                 apple,
+@@ -1074,6 +1138,7 @@
+                 target_os = "nto",
+                 target_os = "openbsd",
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             460_800 => Some(c::B460800),
+             #[cfg(not(any(
+                 bsd,
+@@ -1082,6 +1147,7 @@
+                 target_os = "haiku",
+                 target_os = "nto"
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             500_000 => Some(c::B500000),
+             #[cfg(not(any(
+                 bsd,
+@@ -1090,6 +1156,7 @@
+                 target_os = "haiku",
+                 target_os = "nto"
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             576_000 => Some(c::B576000),
+             #[cfg(not(any(
+                 apple,
+@@ -1098,6 +1165,7 @@
+                 target_os = "nto",
+                 target_os = "openbsd"
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             921_600 => Some(c::B921600),
+             #[cfg(not(any(
+                 bsd,
+@@ -1106,6 +1174,7 @@
+                 target_os = "nto",
+                 target_os = "solaris"
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             1_000_000 => Some(c::B1000000),
+             #[cfg(not(any(
+                 bsd,
+@@ -1114,6 +1183,7 @@
+                 target_os = "nto",
+                 target_os = "solaris"
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             1_152_000 => Some(c::B1152000),
+             #[cfg(not(any(
+                 bsd,
+@@ -1122,6 +1192,7 @@
+                 target_os = "nto",
+                 target_os = "solaris"
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             1_500_000 => Some(c::B1500000),
+             #[cfg(not(any(
+                 bsd,
+@@ -1130,6 +1201,7 @@
+                 target_os = "nto",
+                 target_os = "solaris"
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             2_000_000 => Some(c::B2000000),
+             #[cfg(not(any(
+                 target_arch = "sparc",
+@@ -1140,6 +1212,7 @@
+                 target_os = "nto",
+                 target_os = "solaris",
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             2_500_000 => Some(c::B2500000),
+             #[cfg(not(any(
+                 target_arch = "sparc",
+@@ -1150,6 +1223,7 @@
+                 target_os = "nto",
+                 target_os = "solaris",
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             3_000_000 => Some(c::B3000000),
+             #[cfg(not(any(
+                 target_arch = "sparc",
+@@ -1161,6 +1235,7 @@
+                 target_os = "nto",
+                 target_os = "solaris",
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             3_500_000 => Some(c::B3500000),
+             #[cfg(not(any(
+                 target_arch = "sparc",
+@@ -1172,6 +1247,7 @@
+                 target_os = "nto",
+                 target_os = "solaris",
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             4_000_000 => Some(c::B4000000),
+             _ => None,
+         }
+@@ -1275,6 +1351,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+     )))]
++    #[cfg(not(target_os = "aros"))]
+     pub const VSWTC: Self = Self(c::VSWTC as usize);
+ 
+     /// `VSTART`
+@@ -1291,21 +1368,26 @@
+ 
+     /// `VREPRINT`
+     #[cfg(not(target_os = "haiku"))]
++    #[cfg(not(target_os = "aros"))]
+     pub const VREPRINT: Self = Self(c::VREPRINT as usize);
+ 
+     /// `VDISCARD`
+     #[cfg(not(any(target_os = "aix", target_os = "haiku")))]
++    #[cfg(not(target_os = "aros"))]
+     pub const VDISCARD: Self = Self(c::VDISCARD as usize);
+ 
+     /// `VWERASE`
+     #[cfg(not(any(target_os = "aix", target_os = "haiku")))]
++    #[cfg(not(target_os = "aros"))]
+     pub const VWERASE: Self = Self(c::VWERASE as usize);
+ 
+     /// `VLNEXT`
+     #[cfg(not(target_os = "haiku"))]
++    #[cfg(not(target_os = "aros"))]
+     pub const VLNEXT: Self = Self(c::VLNEXT as usize);
+ 
+     /// `VEOL2`
++    #[cfg(not(target_os = "aros"))]
+     pub const VEOL2: Self = Self(c::VEOL2 as usize);
+ 
+     /// `VSWTCH`
+@@ -1385,6 +1467,7 @@
+                 target_os = "hurd",
+                 target_os = "nto",
+             )))]
++            #[cfg(not(target_os = "aros"))]
+             Self::VSWTC => write!(f, "VSWTC"),
+             Self::VSTART => write!(f, "VSTART"),
+             Self::VSTOP => write!(f, "VSTOP"),
+@@ -1397,13 +1480,18 @@
+             )))]
+             Self::VEOL => write!(f, "VEOL"),
+             #[cfg(not(target_os = "haiku"))]
++            #[cfg(not(target_os = "aros"))]
+             Self::VREPRINT => write!(f, "VREPRINT"),
+             #[cfg(not(any(target_os = "aix", target_os = "haiku")))]
++            #[cfg(not(target_os = "aros"))]
+             Self::VDISCARD => write!(f, "VDISCARD"),
+             #[cfg(not(any(target_os = "aix", target_os = "haiku")))]
++            #[cfg(not(target_os = "aros"))]
+             Self::VWERASE => write!(f, "VWERASE"),
+             #[cfg(not(target_os = "haiku"))]
++            #[cfg(not(target_os = "aros"))]
+             Self::VLNEXT => write!(f, "VLNEXT"),
++            #[cfg(not(target_os = "aros"))]
+             Self::VEOL2 => write!(f, "VEOL2"),
+             #[cfg(any(solarish, target_os = "haiku", target_os = "nto"))]
+             Self::VSWTCH => write!(f, "VSWTCH"),

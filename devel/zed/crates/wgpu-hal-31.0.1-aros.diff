@@ -1,0 +1,218 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -340,7 +340,7 @@
+ optional = true
+ default-features = false
+ 
+-[target.'cfg(not(target_family = "wasm"))'.dependencies.khronos-egl]
++[target.'cfg(not(any(target_family = "wasm", target_os = "aros")))'.dependencies.khronos-egl]
+ version = "6"
+ features = ["dynamic"]
+ optional = true
+@@ -366,7 +366,7 @@
+ version = "0.6"
+ optional = true
+ 
+-[target.'cfg(target_os = "emscripten")'.dependencies.khronos-egl]
++[target.'cfg(any(target_os = "emscripten", target_os = "aros"))'.dependencies.khronos-egl]
+ version = "6"
+ features = [
+     "static",
+@@ -492,7 +492,7 @@
+ optional = true
+ default-features = false
+ 
+-[target."cfg(unix)".dependencies.wayland-sys]
++[target.'cfg(all(unix, not(target_os = "aros")))'.dependencies.wayland-sys]
+ version = "0.31.3"
+ features = [
+     "client",
+--- a/build.rs
++++ b/build.rs
+@@ -1,4 +1,5 @@
+ fn main() {
++    println!("cargo:rustc-check-cfg=cfg(target_os, values(\"aros\"))");
+     cfg_aliases::cfg_aliases! {
+         native: { not(target_family = "wasm") },
+         send_sync: { any(
+@@ -7,6 +8,7 @@
+         ) },
+         webgl: { all(target_family = "wasm", not(target_os = "emscripten"), gles) },
+         Emscripten: { all(target_os = "emscripten", gles) },
++        static_egl: { all(gles, any(target_os = "emscripten", target_os = "aros")) },
+         dx12: { all(target_os = "windows", feature = "dx12") },
+         gles: { all(feature = "gles") },
+         // Within the GL ES backend, use `std` and be Send + Sync only if we are using a target
+--- a/src/gles/egl.rs
++++ b/src/gles/egl.rs
+@@ -22,10 +22,10 @@
+ const EGL_GL_COLORSPACE_KHR: u32 = 0x309D;
+ const EGL_GL_COLORSPACE_SRGB_KHR: u32 = 0x3089;
+ 
+-#[cfg(not(Emscripten))]
++#[cfg(not(static_egl))]
+ type EglInstance = khronos_egl::DynamicInstance<khronos_egl::EGL1_4>;
+ 
+-#[cfg(Emscripten)]
++#[cfg(static_egl)]
+ type EglInstance = khronos_egl::Instance<khronos_egl::Static>;
+ 
+ type EglLabel = *const ffi::c_void;
+@@ -159,13 +159,18 @@
+                     // but also on Angle.
+                     log::info!("EGL says it can present to the window but not natively",);
+                 }
+-                // Android emulator can't natively present either.
+-                let tier_threshold =
+-                    if cfg!(target_os = "android") || cfg!(windows) || cfg!(target_env = "ohos") {
+-                        1
+-                    } else {
+-                        2
+-                    };
++                // AROS presents through EGL_WINDOW_BIT. NATIVE_RENDERABLE
++                // describes interoperability with non-EGL native drawing, not
++                // the ability to present an Intuition EGL window surface.
++                // Android emulators, Windows and OHOS also accept tier 1.
++                let tier_threshold = if cfg!(any(target_os = "android", target_os = "aros"))
++                    || cfg!(windows)
++                    || cfg!(target_env = "ohos")
++                {
++                    1
++                } else {
++                    2
++                };
+                 return Ok((config, tier_max >= tier_threshold));
+             }
+             Ok(None) => {
+@@ -471,7 +476,8 @@
+             egl.get_configs(display, &mut configurations)
+                 .map_err(instance_err("failed to get configs"))?;
+             for &config in configurations.iter() {
+-                log::trace!("\tCONFORMANT=0x{:X?}, RENDERABLE=0x{:X?}, NATIVE_RENDERABLE=0x{:X?}, SURFACE_TYPE=0x{:X?}, ALPHA_SIZE={:?}",
++                log::trace!(
++                    "\tCONFORMANT=0x{:X?}, RENDERABLE=0x{:X?}, NATIVE_RENDERABLE=0x{:X?}, SURFACE_TYPE=0x{:X?}, ALPHA_SIZE={:?}",
+                     egl.get_config_attrib(display, config, khronos_egl::CONFORMANT),
+                     egl.get_config_attrib(display, config, khronos_egl::RENDERABLE_TYPE),
+                     egl.get_config_attrib(display, config, khronos_egl::NATIVE_RENDERABLE),
+@@ -751,11 +757,11 @@
+         use raw_window_handle::RawDisplayHandle as Rdh;
+ 
+         profiling::scope!("Init OpenGL (EGL) Backend");
+-        #[cfg(Emscripten)]
++        #[cfg(static_egl)]
+         let egl_result: Result<EglInstance, khronos_egl::Error> =
+             Ok(khronos_egl::Instance::new(khronos_egl::Static));
+ 
+-        #[cfg(not(Emscripten))]
++        #[cfg(not(static_egl))]
+         let egl_result = if cfg!(windows) {
+             unsafe {
+                 khronos_egl::DynamicInstance::<khronos_egl::EGL1_4>::load_required_from_filename(
+@@ -786,12 +792,26 @@
+             client_ext_str.split_whitespace().collect::<Vec<_>>()
+         );
+ 
+-        #[cfg(not(Emscripten))]
++        #[cfg(not(static_egl))]
+         let egl1_5 = egl.upcast::<khronos_egl::EGL1_5>();
+ 
+-        #[cfg(Emscripten)]
++        #[cfg(static_egl)]
+         let egl1_5: Option<&Arc<EglInstance>> = Some(&egl);
+ 
++        #[cfg(target_os = "aros")]
++        let (display, wsi_kind) = {
++            if !matches!(desc.display.map(|d| d.as_raw()), Some(Rdh::Aros(_)) | None) {
++                return Err(crate::InstanceError::new(
++                    "Expected an AROS Intuition display".into(),
++                ));
++            }
++            // egl.library exposes the EGL1.4 native-window API. Do not link
++            // EGL1.5 platform entry points merely because Static binds them.
++            let display = unsafe { egl.get_display(khronos_egl::DEFAULT_DISPLAY) }
++                .ok_or_else(|| crate::InstanceError::new("Failed to get AROS display".into()))?;
++            (display, WindowKind::Unknown)
++        };
++        #[cfg(not(target_os = "aros"))]
+         let (display, wsi_kind) = match (desc.display.map(|d| d.as_raw()), egl1_5) {
+             (Some(Rdh::Windows(_)) | None, Some(egl))
+                 if cfg!(windows)
+@@ -979,6 +999,8 @@
+         let inner = self.inner.lock();
+ 
+         match (window_handle, display_handle) {
++            #[cfg(target_os = "aros")]
++            (Rwh::Aros(_), raw_window_handle::RawDisplayHandle::Aros(_)) => {}
+             (Rwh::Xlib(_), _) => {}
+             (Rwh::Xcb(_), _) => {}
+             (Rwh::Win32(_), _) => {}
+@@ -1308,7 +1330,7 @@
+ 
+         let (surface, wl_window) = match unsafe { self.unconfigure_impl(device) } {
+             Some((sc, wl_window)) => {
+-                #[cfg(unix)]
++                #[cfg(all(unix, not(target_os = "aros")))]
+                 if let Some(window) = wl_window {
+                     wayland_sys::ffi_dispatch!(
+                         wayland_sys::egl::wayland_egl_handle(),
+@@ -1328,6 +1350,8 @@
+                 let mut wl_window = None;
+                 let (mut temp_xlib_handle, mut temp_xcb_handle);
+                 let native_window_ptr = match (self.wsi.kind, self.raw_window_handle) {
++                    #[cfg(target_os = "aros")]
++                    (WindowKind::Unknown, Rwh::Aros(handle)) => handle.window.as_ptr(),
+                     (WindowKind::Unknown | WindowKind::X11, Rwh::Xlib(handle)) => {
+                         temp_xlib_handle = handle.window;
+                         ptr::from_mut(&mut temp_xlib_handle).cast::<ffi::c_void>()
+@@ -1344,7 +1368,7 @@
+                         handle.a_native_window.as_ptr()
+                     }
+                     (WindowKind::Unknown, Rwh::OhosNdk(handle)) => handle.native_window.as_ptr(),
+-                    #[cfg(unix)]
++                    #[cfg(all(unix, not(target_os = "aros")))]
+                     (WindowKind::Wayland, Rwh::Wayland(handle)) => {
+                         let window = wayland_sys::ffi_dispatch!(
+                             wayland_sys::egl::wayland_egl_handle(),
+@@ -1391,6 +1415,7 @@
+                     // manage a swapchain on our side.
+                     // Some drivers just fail on surface creation seeing `EGL_SINGLE_BUFFER`.
+                     if cfg!(any(
++                        target_os = "aros",
+                         target_os = "android",
+                         target_os = "macos",
+                         target_env = "ohos"
+@@ -1417,13 +1442,23 @@
+                 }
+                 attributes.push(khronos_egl::ATTRIB_NONE as i32);
+ 
+-                #[cfg(not(Emscripten))]
++                #[cfg(not(static_egl))]
+                 let egl1_5 = self.egl.instance.upcast::<khronos_egl::EGL1_5>();
+ 
+-                #[cfg(Emscripten)]
++                #[cfg(static_egl)]
+                 let egl1_5: Option<&Arc<EglInstance>> = Some(&self.egl.instance);
+ 
+                 // Careful, we can still be in 1.4 version even if `upcast` succeeds
++                #[cfg(target_os = "aros")]
++                let raw_result = unsafe {
++                    self.egl.instance.create_window_surface(
++                        self.egl.display,
++                        self.config,
++                        native_window_ptr,
++                        Some(&attributes),
++                    )
++                };
++                #[cfg(not(target_os = "aros"))]
+                 let raw_result = match egl1_5 {
+                     Some(egl) if self.wsi.kind != WindowKind::Unknown => {
+                         let attributes_usize = attributes
+@@ -1512,7 +1547,7 @@
+                 .destroy_surface(self.egl.display, surface)
+                 .unwrap();
+             if let Some(_window) = wl_window {
+-                #[cfg(unix)]
++                #[cfg(all(unix, not(target_os = "aros")))]
+                 wayland_sys::ffi_dispatch!(
+                     wayland_sys::egl::wayland_egl_handle(),
+                     wl_egl_window_destroy,

@@ -1,0 +1,2377 @@
+diff --git a/notify/Cargo.toml b/notify/Cargo.toml
+index 5648f9e..09c1f37 100644
+--- a/notify/Cargo.toml
++++ b/notify/Cargo.toml
+@@ -74,6 +74,9 @@ windows-sys = { workspace = true, features = [
+ kqueue.workspace = true
+ mio.workspace = true
+ 
++[build-dependencies]
++cc = "1"
++
+ [dev-dependencies]
+ serde_json.workspace = true
+ tempfile.workspace = true
+diff --git a/notify/build.rs b/notify/build.rs
+new file mode 100644
+index 0000000..56f21b2
+--- /dev/null
++++ b/notify/build.rs
+@@ -0,0 +1,36 @@
++//! Builds the dos.library glue of the AROS backend (`src/aros/dos_notify.c`).
++//!
++//! Only for an AROS target. The SDK is named by `AROS_SDK` (the `Developer`
++//! directory of an AROS build, with `include/proto/dos.h`); the C compiler and
++//! its flags come from cc-rs's target-suffixed environment
++//! (`CC_aarch64_unknown_aros`, `CFLAGS_aarch64_unknown_aros`), which the AROS
++//! cargo configuration sets.
++use std::env;
++use std::path::Path;
++
++fn main() {
++    println!("cargo:rerun-if-changed=build.rs");
++    println!("cargo:rerun-if-changed=src/aros/dos_notify.c");
++    println!("cargo:rerun-if-env-changed=AROS_SDK");
++    println!("cargo:rustc-check-cfg=cfg(target_os, values(\"aros\"))");
++
++    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("aros") {
++        return;
++    }
++    let sdk = env::var("AROS_SDK").expect(
++        "AROS_SDK must name the AROS SDK (the Developer directory) to build notify's AROS backend",
++    );
++    let include = Path::new(&sdk).join("include");
++    for header in ["proto/dos.h", "dos/notify.h", "dos/exall.h"] {
++        assert!(
++            include.join(header).is_file(),
++            "{header} is missing under {}",
++            include.display()
++        );
++    }
++    cc::Build::new()
++        .file("src/aros/dos_notify.c")
++        .include(&include)
++        .warnings(true)
++        .compile("notify_aros");
++}
+diff --git a/notify/src/aros/dos_notify.c b/notify/src/aros/dos_notify.c
+new file mode 100644
+index 0000000..3865863
+--- /dev/null
++++ b/notify/src/aros/dos_notify.c
+@@ -0,0 +1,333 @@
++/*
++ * dos.library glue for notify's AROS backend (src/aros/mod.rs).
++ *
++ * Built by build.rs with cc-rs only when the target OS is AROS, against the
++ * SDK named by AROS_SDK. The library bases (SysBase, DOSBase) come from the
++ * C startup every AROS program links.
++ *
++ * Every function except notify_aros_wake() runs on the watcher thread: the
++ * message port and the wake signal belong to the task that opened them.
++ */
++
++#include <proto/exec.h>
++#include <proto/dos.h>
++
++#include <dos/dos.h>
++#include <dos/dosextens.h>
++#include <dos/exall.h>
++#include <dos/notify.h>
++#include <exec/memory.h>
++#include <exec/ports.h>
++#include <exec/tasks.h>
++
++#include <stdint.h>
++#include <string.h>
++
++/* Recursive directory watches (dos/notify.h of AROS since December 2026).
++ * With an older SDK the request is still made: a handler that does not know
++ * NRF_SUBTREE leaves NRF_SUBTREE_ACTIVE clear and the backend falls back to
++ * one watch per directory. */
++#ifndef NRF_SUBTREE
++#define NRF_SUBTREE (1UL << 5)
++#define NRF_SUBTREE_ACTIVE (1UL << 30)
++#define NSMF_RESCAN 1UL
++struct NotifySubtreeMessage
++{
++    struct NotifyMessage nsm_Message;
++    ULONG nsm_Flags;
++    UWORD nsm_Length;
++    UBYTE nsm_Name[1024];
++};
++#endif
++
++struct notify_aros_port {
++    struct MsgPort *port;
++    struct Task *task;
++    ULONG wake;
++};
++
++/* Wait() result bits. */
++#define NOTIFY_AROS_MESSAGES 1u
++#define NOTIFY_AROS_WAKE 2u
++/* SIGBREAKF_CTRL_C: pthread_cancel(), which the C library's exit sends to
++ * every thread still running. */
++#define NOTIFY_AROS_STOP 4u
++
++/* notify_aros_next() kinds. */
++#define NOTIFY_AROS_CHANGED 0u
++#define NOTIFY_AROS_PATH 1u
++#define NOTIFY_AROS_RESCAN 2u
++
++/* Opens the watcher's message port and wake signal in the calling task, and
++ * turns DOS requesters off for it: a watcher has no window to put one in
++ * front of, and a volume that went away must fail the call, not ask for the
++ * disk. */
++void *notify_aros_open(void)
++{
++    struct notify_aros_port *self;
++    struct Task *task = FindTask(NULL);
++    BYTE signal;
++
++    self = AllocVec(sizeof(*self), MEMF_PUBLIC | MEMF_CLEAR);
++    if (self == NULL)
++        return NULL;
++    self->port = CreateMsgPort();
++    if (self->port == NULL) {
++        FreeVec(self);
++        return NULL;
++    }
++    signal = AllocSignal(-1);
++    if (signal == -1) {
++        DeleteMsgPort(self->port);
++        FreeVec(self);
++        return NULL;
++    }
++    self->wake = 1UL << signal;
++    self->task = task;
++    if (task->tc_Node.ln_Type == NT_PROCESS)
++        ((struct Process *)task)->pr_WindowPtr = (APTR)-1;
++    return self;
++}
++
++void notify_aros_close(void *handle)
++{
++    struct notify_aros_port *self = handle;
++    struct Message *msg;
++    ULONG bit = 0;
++
++    while ((msg = GetMsg(self->port)) != NULL)
++        ReplyMsg(msg);
++    DeleteMsgPort(self->port);
++    while (!(self->wake & (1UL << bit)))
++        bit++;
++    FreeSignal(bit);
++    FreeVec(self);
++}
++
++/* Any task may call this. */
++void notify_aros_wake(void *handle)
++{
++    struct notify_aros_port *self = handle;
++    Signal(self->task, self->wake);
++}
++
++uint32_t notify_aros_wait(void *handle)
++{
++    struct notify_aros_port *self = handle;
++    ULONG port = 1UL << self->port->mp_SigBit;
++    ULONG got = Wait(port | self->wake | SIGBREAKF_CTRL_C);
++    return ((got & port) ? NOTIFY_AROS_MESSAGES : 0) |
++        ((got & self->wake) ? NOTIFY_AROS_WAKE : 0) |
++        ((got & SIGBREAKF_CTRL_C) ? NOTIFY_AROS_STOP : 0);
++}
++
++/* Sleeps without reaching a pthread cancellation point: a watcher cancelled
++ * at program exit must first end its requests. */
++void notify_aros_delay(uint32_t ticks)
++{
++    Delay(ticks);
++}
++
++/* A NotifyRequest and its name in one public allocation: the handler reads
++ * both from its own task. */
++struct notify_aros_request {
++    struct NotifyRequest request;
++    char name[1];
++};
++
++/* Starts a notification on `name` that sends messages to the port, waiting
++ * for each reply so that the handler coalesces a burst instead of queueing
++ * it. With `subtree` it asks for a recursive watch and reports through
++ * `*active` whether the handler took it as one. NULL on failure, with the
++ * DOS error in `*error`. */
++void *notify_aros_start(void *handle, const char *name, uint64_t id,
++    int32_t subtree, int32_t *active, int32_t *error)
++{
++    struct notify_aros_port *self = handle;
++    size_t length = strlen(name);
++    struct notify_aros_request *entry;
++
++    *active = 0;
++    *error = 0;
++    entry = AllocVec(sizeof(*entry) + length, MEMF_PUBLIC | MEMF_CLEAR);
++    if (entry == NULL) {
++        *error = ERROR_NO_FREE_STORE;
++        return NULL;
++    }
++    memcpy(entry->name, name, length + 1);
++    entry->request.nr_Name = (STRPTR)entry->name;
++    entry->request.nr_UserData = (IPTR)id;
++    entry->request.nr_Flags = NRF_SEND_MESSAGE | NRF_WAIT_REPLY |
++        (subtree ? NRF_SUBTREE : 0);
++    entry->request.nr_stuff.nr_Msg.nr_Port = self->port;
++    if (!StartNotify(&entry->request)) {
++        *error = IoErr();
++        if (*error == 0)
++            *error = ERROR_OBJECT_NOT_FOUND;
++        FreeVec(entry);
++        return NULL;
++    }
++    *active = (entry->request.nr_Flags & NRF_SUBTREE_ACTIVE) ? 1 : 0;
++    return entry;
++}
++
++/* Ends the notification. Messages still queued at the port for it are taken
++ * back by EndNotify(); the memory stays valid until notify_aros_free(), since
++ * a handler can still be looking at a reply it has not processed. */
++void notify_aros_end(void *request)
++{
++    struct notify_aros_request *entry = request;
++    EndNotify(&entry->request);
++}
++
++void notify_aros_free(void *request)
++{
++    FreeVec(request);
++}
++
++/* Takes the next message off the port, copies what it carries and replies to
++ * it. Returns 0 when the port is empty. A NotifySubtreeMessage carries a path
++ * relative to the watched directory (copied into `name`, `*length` bytes) or
++ * asks for a rescan; a plain NotifyMessage only says that the watched object
++ * changed. */
++int32_t notify_aros_next(void *handle, uint64_t *id, uint32_t *kind,
++    uint8_t *name, uint32_t capacity, uint32_t *length)
++{
++    struct notify_aros_port *self = handle;
++    struct Message *msg = GetMsg(self->port);
++    struct NotifyMessage *note = (struct NotifyMessage *)msg;
++
++    if (msg == NULL)
++        return 0;
++    *id = (uint64_t)note->nm_NReq->nr_UserData;
++    *kind = NOTIFY_AROS_CHANGED;
++    *length = 0;
++    if (msg->mn_Length >= sizeof(struct NotifySubtreeMessage)) {
++        struct NotifySubtreeMessage *event = (struct NotifySubtreeMessage *)msg;
++        if ((event->nsm_Flags & NSMF_RESCAN) || event->nsm_Length == 0 ||
++            event->nsm_Length > capacity ||
++            event->nsm_Length >= sizeof(event->nsm_Name)) {
++            *kind = NOTIFY_AROS_RESCAN;
++        } else {
++            *kind = NOTIFY_AROS_PATH;
++            memcpy(name, event->nsm_Name, event->nsm_Length);
++            *length = event->nsm_Length;
++        }
++    }
++    ReplyMsg(msg);
++    return 1;
++}
++
++static int32_t entry_kind(LONG type)
++{
++    /* 1 directory, 0 file, 2 anything else (soft links, hard links to
++     * directories, pipes): never descended into. */
++    switch (type) {
++    case ST_ROOT:
++    case ST_USERDIR:
++        return 1;
++    case ST_FILE:
++    case ST_LINKFILE:
++        return 0;
++    default:
++        return 2;
++    }
++}
++
++static uint64_t stamp(ULONG days, ULONG mins, ULONG ticks)
++{
++    return ((uint64_t)days * 1440u + mins) * (uint64_t)(TICKS_PER_SECOND * 60) + ticks;
++}
++
++typedef void (*notify_aros_entry_fn)(void *context, const uint8_t *name,
++    uint32_t length, int32_t kind, uint64_t size, uint64_t stamp);
++
++/* Lists a directory with ExAll(), one packet per buffer of entries. Returns
++ * 0, or -1 with the DOS error in `*error`. */
++int32_t notify_aros_list(const char *path, notify_aros_entry_fn entry,
++    void *context, int32_t *error)
++{
++    enum { BUFFER = 8192 };
++    struct ExAllControl *control;
++    struct ExAllData *data;
++    APTR buffer;
++    BPTR lock;
++    BOOL more;
++    LONG failure = 0;
++
++    *error = 0;
++    lock = Lock((CONST_STRPTR)path, SHARED_LOCK);
++    if (lock == BNULL) {
++        *error = IoErr();
++        return -1;
++    }
++    control = AllocDosObject(DOS_EXALLCONTROL, NULL);
++    buffer = AllocVec(BUFFER, MEMF_ANY);
++    if (control == NULL || buffer == NULL) {
++        failure = ERROR_NO_FREE_STORE;
++    } else {
++        control->eac_LastKey = 0;
++        do {
++            more = ExAll(lock, buffer, BUFFER, ED_DATE, control);
++            if (!more && IoErr() != ERROR_NO_MORE_ENTRIES)
++                failure = IoErr();
++            if (control->eac_Entries == 0)
++                continue;
++            for (data = buffer; data != NULL; data = data->ed_Next)
++                entry(context, (const uint8_t *)data->ed_Name,
++                    (uint32_t)strlen((const char *)data->ed_Name),
++                    entry_kind(data->ed_Type), data->ed_Size,
++                    stamp(data->ed_Days, data->ed_Mins, data->ed_Ticks));
++        } while (more);
++    }
++    if (buffer != NULL)
++        FreeVec(buffer);
++    if (control != NULL)
++        FreeDosObject(DOS_EXALLCONTROL, control);
++    UnLock(lock);
++    if (failure != 0) {
++        *error = failure;
++        return -1;
++    }
++    return 0;
++}
++
++/* Examines one object. Returns 1 with its kind, size and date, 0 when it does
++ * not exist, 2 when it exists but is held exclusively (a file being written),
++ * or -1 with the DOS error in `*error`. */
++int32_t notify_aros_stat(const char *path, int32_t *kind, uint64_t *size,
++    uint64_t *date, int32_t *error)
++{
++    struct FileInfoBlock *fib;
++    BPTR lock;
++    int32_t result = 1;
++
++    *error = 0;
++    lock = Lock((CONST_STRPTR)path, SHARED_LOCK);
++    if (lock == BNULL) {
++        LONG code = IoErr();
++        if (code == ERROR_OBJECT_NOT_FOUND || code == ERROR_DIR_NOT_FOUND)
++            return 0;
++        if (code == ERROR_OBJECT_IN_USE)
++            return 2;
++        *error = code;
++        return -1;
++    }
++    fib = AllocDosObject(DOS_FIB, NULL);
++    if (fib == NULL) {
++        *error = ERROR_NO_FREE_STORE;
++        result = -1;
++    } else if (!Examine(lock, fib)) {
++        *error = IoErr();
++        result = -1;
++    } else {
++        *kind = entry_kind(fib->fib_DirEntryType);
++        *size = (uint64_t)fib->fib_Size;
++        *date = stamp(fib->fib_Date.ds_Days, fib->fib_Date.ds_Minute,
++            fib->fib_Date.ds_Tick);
++    }
++    if (fib != NULL)
++        FreeDosObject(DOS_FIB, fib);
++    UnLock(lock);
++    return result;
++}
+diff --git a/notify/src/aros/engine.rs b/notify/src/aros/engine.rs
+new file mode 100644
+index 0000000..2f8f4a7
+--- /dev/null
++++ b/notify/src/aros/engine.rs
+@@ -0,0 +1,819 @@
++//! The platform-independent half of the AROS backend: watch bookkeeping,
++//! directory snapshots and the translation of DOS notifications into events.
++//!
++//! DOS reports *that* something changed, not what. A recursive request
++//! (`NRF_SUBTREE`) names the changed entry relative to the watched directory,
++//! or asks for a rescan when it coalesced several changes; a classic request
++//! only says that the watched file or directory (one of its entries) changed.
++//! The engine keeps a snapshot of every watched directory (names, kinds,
++//! sizes and dates) and turns each notification into the smallest re-read
++//! that can classify it: one `Examine` for a named entry, one directory
++//! listing for a classic directory request, and a walk of the tree only for a
++//! rescan.
++//!
++//! The DOS calls go through [`Dos`], so the engine is tested on any host.
++
++use std::collections::{BTreeMap, BTreeSet, HashMap};
++use std::ffi::{OsStr, OsString};
++use std::io;
++use std::os::unix::ffi::OsStringExt;
++use std::path::{Path, PathBuf};
++use std::sync::atomic::{AtomicUsize, Ordering};
++use std::sync::Arc;
++
++use crate::event::{CreateKind, DataChange, EventKind, Flag, ModifyKind, RemoveKind, RenameMode};
++use crate::{Error, ErrorKind, Event, Result};
++
++/// What a directory entry is. Only directories are descended into; soft
++/// links and hard links to directories are `Other`, so a walk never loops.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum Kind {
++    File,
++    Dir,
++    Other,
++}
++
++/// What the snapshot remembers of an entry.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) struct Meta {
++    pub kind: Kind,
++    pub size: u64,
++    /// Modification date in DOS ticks.
++    pub stamp: u64,
++}
++
++/// What a notification message said.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub(crate) enum Delivery {
++    /// A classic request fired: its file, or an entry of its directory, changed.
++    Changed,
++    /// A recursive request named the changed entry, relative to its directory.
++    Path(Vec<u8>),
++    /// A recursive request lost track (coalesced changes, a move inside the
++    /// tree, an overlong name): re-read the whole tree.
++    Rescan,
++}
++
++#[derive(Clone, Debug)]
++pub(crate) struct Message {
++    pub id: u64,
++    pub delivery: Delivery,
++}
++
++/// The DOS operations the engine needs.
++pub(crate) trait Dos {
++    type Request;
++    /// Starts a notification on `path`, tagged with `id`. With `subtree`, a
++    /// recursive one; the flag returned says whether the handler took it as
++    /// recursive.
++    fn start(&mut self, path: &Path, id: u64, subtree: bool) -> io::Result<(Self::Request, bool)>;
++    fn end(&mut self, request: Self::Request);
++    /// Appends the entries of a directory to `out`.
++    fn list(&mut self, dir: &Path, out: &mut Vec<(OsString, Meta)>) -> io::Result<()>;
++    /// `Ok(None)` when the object does not exist.
++    fn stat(&mut self, path: &Path) -> io::Result<Option<Meta>>;
++}
++
++/// The number of DOS notification requests a process may hold.
++///
++/// A handler keeps its requests in a table shared by every program on the
++/// volume (AFS+: 256 per volume), so one recursive watch must not take all of
++/// it on a handler without recursive requests.
++#[derive(Debug)]
++pub(crate) struct Budget {
++    used: AtomicUsize,
++    limit: usize,
++}
++
++impl Budget {
++    pub fn new(limit: usize) -> Self {
++        Self {
++            used: AtomicUsize::new(0),
++            limit,
++        }
++    }
++
++    fn acquire(&self) -> bool {
++        let mut used = self.used.load(Ordering::Acquire);
++        while used < self.limit {
++            match self.used.compare_exchange_weak(
++                used,
++                used + 1,
++                Ordering::AcqRel,
++                Ordering::Acquire,
++            ) {
++                Ok(_) => return true,
++                Err(now) => used = now,
++            }
++        }
++        false
++    }
++
++    fn release(&self) {
++        self.used.fetch_sub(1, Ordering::AcqRel);
++    }
++
++    #[cfg(test)]
++    pub fn used(&self) -> usize {
++        self.used.load(Ordering::Acquire)
++    }
++}
++
++struct Watch<R> {
++    id: u64,
++    request: R,
++}
++
++struct DirNode<R> {
++    entries: BTreeMap<OsString, Meta>,
++    /// The classic request of this directory, when the tree has no recursive one.
++    watch: Option<Watch<R>>,
++}
++
++struct Tree<R> {
++    /// The recursive request, when the handler supports them.
++    subtree: Option<Watch<R>>,
++    /// Snapshot of every directory, by path relative to the root (the root
++    /// is the empty path). `None` once a recursive tree outgrew the entry
++    /// limit: events are then reported unclassified.
++    dirs: Option<BTreeMap<PathBuf, DirNode<R>>>,
++    entries: usize,
++    /// A directory could not get its classic request (budget exhausted).
++    overflowed: bool,
++}
++
++enum Body<R> {
++    File { watch: Watch<R>, meta: Option<Meta> },
++    Tree(Tree<R>),
++}
++
++struct Root<R> {
++    /// The path as the caller gave it; event paths are built on it.
++    user: PathBuf,
++    /// The same, absolute: the DOS calls use it.
++    abs: PathBuf,
++    recursive: bool,
++    body: Body<R>,
++}
++
++struct Owner {
++    root: PathBuf,
++    dir: PathBuf,
++}
++
++type Emit = Box<dyn FnMut(Result<Event>) + Send>;
++
++struct Ctx<D: Dos> {
++    dos: D,
++    emit: Emit,
++    budget: Arc<Budget>,
++    max_entries: usize,
++    owners: HashMap<u64, Owner>,
++    next_id: u64,
++    scratch: Vec<(OsString, Meta)>,
++}
++
++pub(crate) struct Engine<D: Dos> {
++    ctx: Ctx<D>,
++    roots: BTreeMap<PathBuf, Root<D::Request>>,
++}
++
++fn join(base: &Path, rel: &Path) -> PathBuf {
++    if rel.as_os_str().is_empty() {
++        base.to_path_buf()
++    } else {
++        base.join(rel)
++    }
++}
++
++fn create_kind(kind: Kind) -> EventKind {
++    EventKind::Create(match kind {
++        Kind::File => CreateKind::File,
++        Kind::Dir => CreateKind::Folder,
++        Kind::Other => CreateKind::Other,
++    })
++}
++
++fn remove_kind(kind: Kind) -> EventKind {
++    EventKind::Remove(match kind {
++        Kind::File => RemoveKind::File,
++        Kind::Dir => RemoveKind::Folder,
++        Kind::Other => RemoveKind::Other,
++    })
++}
++
++fn modify_kind(kind: Kind) -> EventKind {
++    match kind {
++        Kind::File => EventKind::Modify(ModifyKind::Data(DataChange::Any)),
++        _ => EventKind::Modify(ModifyKind::Any),
++    }
++}
++
++fn io_error(error: io::Error, path: &Path) -> Error {
++    match error.kind() {
++        io::ErrorKind::NotFound => Error::path_not_found().add_path(path.to_path_buf()),
++        // A handler answers ERROR_NO_FREE_STORE when its request table is full.
++        io::ErrorKind::OutOfMemory => {
++            Error::new(ErrorKind::MaxFilesWatch).add_path(path.to_path_buf())
++        }
++        _ => Error::io(error).add_path(path.to_path_buf()),
++    }
++}
++
++impl<D: Dos> Ctx<D> {
++    fn send(&mut self, kind: EventKind, paths: Vec<PathBuf>) {
++        let mut event = Event::new(kind);
++        for path in paths {
++            event = event.add_path(path);
++        }
++        (self.emit)(Ok(event));
++    }
++
++    fn rescan_event(&mut self, root: &Path) {
++        (self.emit)(Ok(Event::new(EventKind::Other)
++            .add_path(root.to_path_buf())
++            .set_flag(Flag::Rescan)));
++    }
++
++    fn start(
++        &mut self,
++        abs: &Path,
++        root: &Path,
++        dir: &Path,
++        subtree: bool,
++    ) -> Result<(Watch<D::Request>, bool)> {
++        if !self.budget.acquire() {
++            return Err(Error::new(ErrorKind::MaxFilesWatch).add_path(abs.to_path_buf()));
++        }
++        let id = self.next_id;
++        self.next_id += 1;
++        match self.dos.start(abs, id, subtree) {
++            Ok((request, active)) => {
++                self.owners.insert(
++                    id,
++                    Owner {
++                        root: root.to_path_buf(),
++                        dir: dir.to_path_buf(),
++                    },
++                );
++                Ok((Watch { id, request }, active))
++            }
++            Err(error) => {
++                self.budget.release();
++                Err(io_error(error, abs))
++            }
++        }
++    }
++
++    fn end(&mut self, watch: Watch<D::Request>) {
++        self.owners.remove(&watch.id);
++        self.dos.end(watch.request);
++        self.budget.release();
++    }
++
++    fn release(&mut self, root: Root<D::Request>) {
++        match root.body {
++            Body::File { watch, .. } => self.end(watch),
++            Body::Tree(tree) => {
++                if let Some(watch) = tree.subtree {
++                    self.end(watch);
++                }
++                for node in tree.dirs.into_iter().flat_map(BTreeMap::into_values) {
++                    if let Some(watch) = node.watch {
++                        self.end(watch);
++                    }
++                }
++            }
++        }
++    }
++
++    /// Reads the directories under `start` (inclusive) into the snapshot:
++    /// each gets its classic request first when the tree has no recursive
++    /// one, so that no change between the request and the listing is lost.
++    /// With `announce`, every entry found is reported as created.
++    ///
++    /// A failure of `start` itself is returned; deeper failures are reported
++    /// as error events.
++    fn walk(&mut self, root: &mut Root<D::Request>, start: PathBuf, announce: bool) -> Result<()> {
++        let Body::Tree(tree) = &mut root.body else {
++            return Ok(());
++        };
++        let per_dir = tree.subtree.is_none();
++        let mut stack = vec![start.clone()];
++        while let Some(rel) = stack.pop() {
++            if tree.dirs.is_none() {
++                return Ok(());
++            }
++            let abs = join(&root.abs, &rel);
++            let mut watch = None;
++            if per_dir {
++                match self.start(&abs, &root.user, &rel, false) {
++                    Ok((started, _)) => watch = Some(started),
++                    Err(error) if rel == start => return Err(error),
++                    Err(error) => {
++                        if !tree.overflowed {
++                            tree.overflowed = true;
++                            (self.emit)(Err(error));
++                        }
++                    }
++                }
++            }
++            self.scratch.clear();
++            if let Err(error) = self.dos.list(&abs, &mut self.scratch) {
++                if let Some(watch) = watch {
++                    self.end(watch);
++                }
++                if rel == start {
++                    return Err(io_error(error, &join(&root.user, &rel)));
++                }
++                // Gone since its parent was read: the parent reports it.
++                continue;
++            }
++            let mut entries = BTreeMap::new();
++            for (name, meta) in self.scratch.drain(..) {
++                let path = rel.join(&name);
++                if announce {
++                    let event =
++                        Event::new(create_kind(meta.kind)).add_path(join(&root.user, &path));
++                    (self.emit)(Ok(event));
++                }
++                if meta.kind == Kind::Dir && root.recursive {
++                    stack.push(path);
++                }
++                entries.insert(name, meta);
++            }
++            tree.entries += entries.len();
++            let replaced = match tree.dirs.as_mut() {
++                Some(dirs) => dirs.insert(rel, DirNode { entries, watch }),
++                None => None,
++            };
++            if let Some(old) = replaced {
++                tree.entries -= old.entries.len();
++                if let Some(watch) = old.watch {
++                    self.end(watch);
++                }
++            }
++            if !per_dir && tree.entries > self.max_entries {
++                // Too big to keep a snapshot of: report unclassified.
++                tree.dirs = None;
++                tree.entries = 0;
++                if announce {
++                    self.rescan_event(&root.user);
++                }
++                return Ok(());
++            }
++        }
++        Ok(())
++    }
++
++    /// Forgets the directories at and under `rel`, ending their requests.
++    fn drop_dirs(&mut self, root: &mut Root<D::Request>, rel: &Path) {
++        let Body::Tree(tree) = &mut root.body else {
++            return;
++        };
++        let Some(dirs) = tree.dirs.as_mut() else {
++            return;
++        };
++        let doomed: Vec<PathBuf> = dirs
++            .range(rel.to_path_buf()..)
++            .take_while(|(key, _)| key.starts_with(rel))
++            .map(|(key, _)| key.clone())
++            .collect();
++        for key in doomed {
++            if let Some(node) = dirs.remove(&key) {
++                tree.entries -= node.entries.len();
++                if let Some(watch) = node.watch {
++                    self.owners.remove(&watch.id);
++                    self.dos.end(watch.request);
++                    self.budget.release();
++                }
++            }
++        }
++    }
++
++    /// The entries of a snapshot directory, replaced by `fresh`; `None` when
++    /// the snapshot does not hold `rel`.
++    fn swap_entries(
++        root: &mut Root<D::Request>,
++        rel: &Path,
++        fresh: BTreeMap<OsString, Meta>,
++    ) -> Option<BTreeMap<OsString, Meta>> {
++        let Body::Tree(tree) = &mut root.body else {
++            return None;
++        };
++        let node = tree.dirs.as_mut()?.get_mut(rel)?;
++        let old = std::mem::replace(&mut node.entries, fresh);
++        tree.entries = tree.entries - old.len() + node.entries.len();
++        Some(old)
++    }
++
++    fn knows(root: &Root<D::Request>, rel: &Path) -> bool {
++        matches!(&root.body, Body::Tree(Tree { dirs: Some(dirs), .. }) if dirs.contains_key(rel))
++    }
++
++    /// Re-reads one directory and reports what changed in it. New
++    /// directories are walked (and announced) in a recursive tree; `deep`
++    /// also re-reads the directories that were already known.
++    fn diff_dir(&mut self, root: &mut Root<D::Request>, rel: &Path, deep: bool) {
++        let mut pending = vec![rel.to_path_buf()];
++        while let Some(rel) = pending.pop() {
++            if !Self::knows(root, &rel) {
++                continue;
++            }
++            self.scratch.clear();
++            if let Err(error) = self.dos.list(&join(&root.abs, &rel), &mut self.scratch) {
++                if error.kind() != io::ErrorKind::NotFound {
++                    (self.emit)(Err(io_error(error, &join(&root.user, &rel))));
++                } else if rel.as_os_str().is_empty() {
++                    // The watched directory itself went away.
++                    Self::swap_entries(root, &rel, BTreeMap::new());
++                    let children: Vec<PathBuf> = match &root.body {
++                        Body::Tree(Tree {
++                            dirs: Some(dirs), ..
++                        }) => dirs
++                            .keys()
++                            .filter(|key| !key.as_os_str().is_empty())
++                            .cloned()
++                            .collect(),
++                        _ => Vec::new(),
++                    };
++                    for child in children {
++                        self.drop_dirs(root, &child);
++                    }
++                    let user = root.user.clone();
++                    self.send(remove_kind(Kind::Dir), vec![user]);
++                }
++                continue;
++            }
++            let fresh: BTreeMap<OsString, Meta> = self.scratch.drain(..).collect();
++            let mut removed = Vec::new();
++            let mut created = Vec::new();
++            let mut modified = Vec::new();
++            let Some(old) = Self::swap_entries(root, &rel, fresh) else {
++                continue;
++            };
++            let Body::Tree(Tree {
++                dirs: Some(dirs), ..
++            }) = &root.body
++            else {
++                continue;
++            };
++            let fresh = &dirs[&rel].entries;
++            for (name, before) in &old {
++                match fresh.get(name) {
++                    None => removed.push((name.clone(), *before)),
++                    Some(after) if after.kind != before.kind => {
++                        removed.push((name.clone(), *before));
++                        created.push((name.clone(), *after));
++                    }
++                    Some(after) if after.kind == Kind::Dir => {
++                        if deep && root.recursive {
++                            pending.push(rel.join(name));
++                        }
++                    }
++                    Some(after) if after != before => modified.push((name.clone(), *after)),
++                    Some(_) => {}
++                }
++            }
++            for (name, after) in fresh {
++                if !old.contains_key(name) {
++                    created.push((name.clone(), *after));
++                }
++            }
++
++            // One entry left and one arrived, alike: a rename.
++            let renamed = match (removed.as_slice(), created.as_slice()) {
++                ([(from, before)], [(to, after)])
++                    if before.kind == after.kind
++                        && (before.kind == Kind::Dir
++                            || (before.size == after.size && before.stamp == after.stamp)) =>
++                {
++                    Some((rel.join(from), rel.join(to), after.kind))
++                }
++                _ => None,
++            };
++            if let Some((from, to, kind)) = renamed {
++                if kind == Kind::Dir {
++                    self.drop_dirs(root, &from);
++                }
++                let paths = vec![join(&root.user, &from), join(&root.user, &to)];
++                self.send(EventKind::Modify(ModifyKind::Name(RenameMode::Both)), paths);
++                if kind == Kind::Dir && root.recursive {
++                    let _ = self.walk(root, to, false);
++                }
++            } else {
++                for (name, before) in removed {
++                    let path = rel.join(&name);
++                    if before.kind == Kind::Dir {
++                        self.drop_dirs(root, &path);
++                    }
++                    self.send(remove_kind(before.kind), vec![join(&root.user, &path)]);
++                }
++                for (name, after) in created {
++                    let path = rel.join(&name);
++                    self.send(create_kind(after.kind), vec![join(&root.user, &path)]);
++                    if after.kind == Kind::Dir && root.recursive {
++                        let _ = self.walk(root, path, true);
++                    }
++                }
++            }
++            for (name, after) in modified {
++                self.send(
++                    modify_kind(after.kind),
++                    vec![join(&root.user, &rel.join(name))],
++                );
++            }
++        }
++    }
++
++    /// A recursive request named `rel`: examine that entry only.
++    fn touch(&mut self, root: &mut Root<D::Request>, rel: &Path) {
++        let Body::Tree(tree) = &root.body else {
++            return;
++        };
++        let Some(dirs) = &tree.dirs else {
++            // No snapshot: report what can be seen without one.
++            let kind = match self.dos.stat(&join(&root.abs, rel)) {
++                Ok(None) => EventKind::Remove(RemoveKind::Any),
++                _ => EventKind::Any,
++            };
++            let path = join(&root.user, rel);
++            self.send(kind, vec![path]);
++            return;
++        };
++        // The entry under the deepest directory the snapshot knows: an
++        // unknown directory on the way is itself the new entry.
++        let Some(mut name) = rel.file_name().map(OsStr::to_os_string) else {
++            return;
++        };
++        let mut parent = rel.parent().unwrap_or(Path::new("")).to_path_buf();
++        while !dirs.contains_key(&parent) {
++            let Some(up) = parent.file_name().map(OsStr::to_os_string) else {
++                return;
++            };
++            name = up;
++            parent = parent.parent().unwrap_or(Path::new("")).to_path_buf();
++        }
++        let entry = parent.join(&name);
++        let before = dirs[&parent].entries.get(&name).copied();
++        let walked = dirs.contains_key(&entry);
++        let after = match self.dos.stat(&join(&root.abs, &entry)) {
++            Ok(meta) => meta,
++            Err(error) => {
++                (self.emit)(Err(io_error(error, &join(&root.user, &entry))));
++                return;
++            }
++        };
++        if let Body::Tree(tree) = &mut root.body {
++            if let Some(node) = tree.dirs.as_mut().and_then(|dirs| dirs.get_mut(&parent)) {
++                match after {
++                    Some(after) => {
++                        if node.entries.insert(name.clone(), after).is_none() {
++                            tree.entries += 1;
++                        }
++                    }
++                    None => {
++                        if node.entries.remove(&name).is_some() {
++                            tree.entries -= 1;
++                        }
++                    }
++                }
++            }
++        }
++        let path = join(&root.user, &entry);
++        match (before, after) {
++            (None, None) => {}
++            (None, Some(after)) => {
++                self.send(create_kind(after.kind), vec![path]);
++                if after.kind == Kind::Dir && root.recursive {
++                    let _ = self.walk(root, entry, true);
++                }
++            }
++            (Some(before), None) => {
++                if before.kind == Kind::Dir {
++                    self.drop_dirs(root, &entry);
++                }
++                self.send(remove_kind(before.kind), vec![path]);
++            }
++            (Some(before), Some(after)) if before.kind != after.kind => {
++                if before.kind == Kind::Dir {
++                    self.drop_dirs(root, &entry);
++                }
++                self.send(remove_kind(before.kind), vec![path.clone()]);
++                self.send(create_kind(after.kind), vec![path]);
++                if after.kind == Kind::Dir && root.recursive {
++                    let _ = self.walk(root, entry, true);
++                }
++            }
++            (Some(_), Some(after)) => {
++                if entry == rel {
++                    // The handler saw a change even if size and date did not move.
++                    self.send(modify_kind(after.kind), vec![path]);
++                } else if after.kind == Kind::Dir && !walked && root.recursive {
++                    let _ = self.walk(root, entry, false);
++                }
++            }
++        }
++    }
++
++    fn file_changed(&mut self, root: &mut Root<D::Request>) {
++        let Body::File { meta, .. } = &mut root.body else {
++            return;
++        };
++        let after = match self.dos.stat(&root.abs) {
++            Ok(after) => after,
++            Err(error) => {
++                (self.emit)(Err(io_error(error, &root.user)));
++                return;
++            }
++        };
++        let before = std::mem::replace(meta, after);
++        let path = vec![root.user.clone()];
++        match (before, after) {
++            (None, None) => {}
++            (None, Some(after)) => self.send(create_kind(after.kind), path),
++            (Some(before), None) => self.send(remove_kind(before.kind), path),
++            (Some(_), Some(after)) => self.send(modify_kind(after.kind), path),
++        }
++    }
++}
++
++#[derive(Default)]
++struct Work {
++    rescan: bool,
++    file: bool,
++    dirs: BTreeSet<PathBuf>,
++    paths: BTreeSet<PathBuf>,
++}
++
++impl<D: Dos> Engine<D> {
++    pub fn new(dos: D, emit: Emit, budget: Arc<Budget>, max_entries: usize) -> Self {
++        Self {
++            ctx: Ctx {
++                dos,
++                emit,
++                budget,
++                max_entries,
++                owners: HashMap::new(),
++                next_id: 1,
++                scratch: Vec::new(),
++            },
++            roots: BTreeMap::new(),
++        }
++    }
++
++    #[cfg(target_os = "aros")]
++    pub fn dos_mut(&mut self) -> &mut D {
++        &mut self.ctx.dos
++    }
++
++    /// Watches `user` (read through `abs`). A file gets one classic request;
++    /// a directory gets a recursive request when `recursive` and the handler
++    /// supports it, otherwise one classic request per directory.
++    pub fn watch(&mut self, user: &Path, abs: &Path, recursive: bool) -> Result<()> {
++        if self.roots.contains_key(user) {
++            self.unwatch(user)?;
++        }
++        let meta = match self.ctx.dos.stat(abs) {
++            Ok(Some(meta)) => meta,
++            Ok(None) => return Err(Error::path_not_found().add_path(user.to_path_buf())),
++            Err(error) => return Err(io_error(error, user)),
++        };
++        let mut root = Root {
++            user: user.to_path_buf(),
++            abs: abs.to_path_buf(),
++            recursive,
++            body: Body::Tree(Tree {
++                subtree: None,
++                dirs: Some(BTreeMap::new()),
++                entries: 0,
++                overflowed: false,
++            }),
++        };
++        if meta.kind != Kind::Dir {
++            let (watch, _) = self.ctx.start(abs, user, Path::new(""), false)?;
++            root.body = Body::File {
++                watch,
++                meta: Some(meta),
++            };
++            self.roots.insert(user.to_path_buf(), root);
++            return Ok(());
++        }
++        if recursive {
++            let (watch, active) = self.ctx.start(abs, user, Path::new(""), true)?;
++            if active {
++                if let Body::Tree(tree) = &mut root.body {
++                    tree.subtree = Some(watch);
++                }
++            } else {
++                // A handler without recursive requests took it as a classic
++                // one; renew it as such before watching every directory.
++                self.ctx.end(watch);
++            }
++        }
++        if let Err(error) = self.ctx.walk(&mut root, PathBuf::new(), false) {
++            self.ctx.release(root);
++            return Err(error);
++        }
++        if let Body::Tree(tree) = &root.body {
++            if tree.overflowed {
++                // Not every directory got its request: refuse rather than
++                // watch part of the tree, so that the caller can fall back.
++                self.ctx.release(root);
++                return Err(Error::new(ErrorKind::MaxFilesWatch).add_path(user.to_path_buf()));
++            }
++        }
++        self.roots.insert(user.to_path_buf(), root);
++        Ok(())
++    }
++
++    pub fn unwatch(&mut self, user: &Path) -> Result<()> {
++        match self.roots.remove(user) {
++            Some(root) => {
++                self.ctx.release(root);
++                Ok(())
++            }
++            None => Err(Error::watch_not_found().add_path(user.to_path_buf())),
++        }
++    }
++
++    pub fn watched(&self) -> Vec<(PathBuf, bool)> {
++        self.roots
++            .values()
++            .map(|root| (root.user.clone(), root.recursive))
++            .collect()
++    }
++
++    /// Ends every request.
++    pub fn clear(&mut self) {
++        for (_, root) in std::mem::take(&mut self.roots) {
++            self.ctx.release(root);
++        }
++    }
++
++    /// Turns a batch of messages into events: each root re-reads what its
++    /// messages name, once, however many there were.
++    pub fn handle(&mut self, batch: impl IntoIterator<Item = Message>) {
++        let mut work: BTreeMap<PathBuf, Work> = BTreeMap::new();
++        for message in batch {
++            let Some(owner) = self.ctx.owners.get(&message.id) else {
++                // Ended since it was sent.
++                continue;
++            };
++            let Some(root) = self.roots.get(&owner.root) else {
++                continue;
++            };
++            let item = work.entry(owner.root.clone()).or_default();
++            match (&root.body, message.delivery) {
++                (Body::File { .. }, _) => item.file = true,
++                (Body::Tree(_), Delivery::Rescan) => item.rescan = true,
++                (Body::Tree(_), Delivery::Path(bytes)) => {
++                    item.paths.insert(PathBuf::from(OsString::from_vec(bytes)));
++                }
++                (Body::Tree(tree), Delivery::Changed) => {
++                    if tree
++                        .subtree
++                        .as_ref()
++                        .is_some_and(|watch| watch.id == message.id)
++                    {
++                        item.rescan = true;
++                    } else {
++                        item.dirs.insert(owner.dir.clone());
++                    }
++                }
++            }
++        }
++        for (key, item) in work {
++            let Some(mut root) = self.roots.remove(&key) else {
++                continue;
++            };
++            if item.file {
++                self.ctx.file_changed(&mut root);
++            } else if item.rescan {
++                let classified = matches!(&root.body, Body::Tree(tree) if tree.dirs.is_some());
++                if classified {
++                    self.ctx.diff_dir(&mut root, Path::new(""), true);
++                } else {
++                    self.ctx.rescan_event(&root.user);
++                }
++            } else {
++                for dir in &item.dirs {
++                    self.ctx.diff_dir(&mut root, dir, false);
++                }
++                for path in &item.paths {
++                    self.ctx.touch(&mut root, path);
++                }
++            }
++            self.roots.insert(key, root);
++        }
++    }
++}
++
++impl<D: Dos> Drop for Engine<D> {
++    fn drop(&mut self) {
++        self.clear();
++    }
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/notify/src/aros/engine/tests.rs b/notify/src/aros/engine/tests.rs
+new file mode 100644
+index 0000000..de13a72
+--- /dev/null
++++ b/notify/src/aros/engine/tests.rs
+@@ -0,0 +1,539 @@
++//! The engine against the host file system, with the DOS handler simulated:
++//! each test changes real files, then delivers the message a handler would
++//! have sent.
++
++use super::*;
++use crate::event::{CreateKind, ModifyKind, RemoveKind, RenameMode};
++use std::fs;
++use std::sync::Mutex;
++use std::time::UNIX_EPOCH;
++
++#[derive(Default)]
++struct State {
++    /// Live requests: id, path, recursive.
++    live: Vec<(u64, PathBuf, bool)>,
++    lists: usize,
++    stats: usize,
++}
++
++struct HostDos {
++    subtree: bool,
++    state: Arc<Mutex<State>>,
++}
++
++fn host_meta(meta: &fs::Metadata) -> Meta {
++    let kind = if meta.file_type().is_dir() {
++        Kind::Dir
++    } else if meta.file_type().is_file() {
++        Kind::File
++    } else {
++        Kind::Other
++    };
++    let stamp = meta
++        .modified()
++        .ok()
++        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
++        .map_or(0, |since| since.as_nanos() as u64);
++    Meta {
++        kind,
++        size: meta.len(),
++        stamp,
++    }
++}
++
++impl Dos for HostDos {
++    type Request = u64;
++
++    fn start(&mut self, path: &Path, id: u64, subtree: bool) -> io::Result<(u64, bool)> {
++        fs::symlink_metadata(path)?;
++        let active = subtree && self.subtree;
++        self.state
++            .lock()
++            .unwrap()
++            .live
++            .push((id, path.to_path_buf(), active));
++        Ok((id, active))
++    }
++
++    fn end(&mut self, request: u64) {
++        let mut state = self.state.lock().unwrap();
++        let before = state.live.len();
++        state.live.retain(|(id, _, _)| *id != request);
++        assert_eq!(state.live.len() + 1, before, "ended twice or never started");
++    }
++
++    fn list(&mut self, dir: &Path, out: &mut Vec<(OsString, Meta)>) -> io::Result<()> {
++        self.state.lock().unwrap().lists += 1;
++        for entry in fs::read_dir(dir)? {
++            let entry = entry?;
++            out.push((entry.file_name(), host_meta(&entry.metadata()?)));
++        }
++        Ok(())
++    }
++
++    fn stat(&mut self, path: &Path) -> io::Result<Option<Meta>> {
++        self.state.lock().unwrap().stats += 1;
++        match fs::symlink_metadata(path) {
++            Ok(meta) => Ok(Some(host_meta(&meta))),
++            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
++            Err(error) => Err(error),
++        }
++    }
++}
++
++struct Fixture {
++    dir: tempfile::TempDir,
++    state: Arc<Mutex<State>>,
++    events: Arc<Mutex<Vec<Result<Event>>>>,
++    budget: Arc<Budget>,
++    engine: Engine<HostDos>,
++}
++
++impl Fixture {
++    fn new(subtree: bool, limit: usize, max_entries: usize) -> Self {
++        let dir = tempfile::tempdir().unwrap();
++        let state = Arc::new(Mutex::new(State::default()));
++        let events = Arc::new(Mutex::new(Vec::new()));
++        let budget = Arc::new(Budget::new(limit));
++        let sink = events.clone();
++        let engine = Engine::new(
++            HostDos {
++                subtree,
++                state: state.clone(),
++            },
++            Box::new(move |event| sink.lock().unwrap().push(event)),
++            budget.clone(),
++            max_entries,
++        );
++        Self {
++            dir,
++            state,
++            events,
++            budget,
++            engine,
++        }
++    }
++
++    fn path(&self, rel: &str) -> PathBuf {
++        if rel.is_empty() {
++            self.dir.path().to_path_buf()
++        } else {
++            self.dir.path().join(rel)
++        }
++    }
++
++    fn write(&self, rel: &str, data: &str) {
++        fs::write(self.path(rel), data).unwrap();
++    }
++
++    fn mkdir(&self, rel: &str) {
++        fs::create_dir_all(self.path(rel)).unwrap();
++    }
++
++    fn watch(&mut self, rel: &str, recursive: bool) -> Result<()> {
++        let path = self.path(rel);
++        self.engine.watch(&path, &path, recursive)
++    }
++
++    /// The request watching `rel`.
++    fn id(&self, rel: &str) -> u64 {
++        let path = self.path(rel);
++        self.state
++            .lock()
++            .unwrap()
++            .live
++            .iter()
++            .find(|(_, p, _)| *p == path)
++            .unwrap_or_else(|| panic!("no request on {rel}"))
++            .0
++    }
++
++    fn live(&self) -> usize {
++        self.state.lock().unwrap().live.len()
++    }
++
++    fn changed(&mut self, rel: &str) {
++        let id = self.id(rel);
++        self.engine.handle([Message {
++            id,
++            delivery: Delivery::Changed,
++        }]);
++    }
++
++    fn named(&mut self, root: &str, rel: &str) {
++        let id = self.id(root);
++        let delivery = Delivery::Path(rel.as_bytes().to_vec());
++        self.engine.handle([Message { id, delivery }]);
++    }
++
++    fn rescan(&mut self, root: &str) {
++        let id = self.id(root);
++        self.engine.handle([Message {
++            id,
++            delivery: Delivery::Rescan,
++        }]);
++    }
++
++    /// The events since the last call, as (kind, paths relative to the fixture).
++    fn take(&self) -> Vec<(EventKind, Vec<String>)> {
++        let base = self.dir.path();
++        std::mem::take(&mut *self.events.lock().unwrap())
++            .into_iter()
++            .map(|event| {
++                let event = event.expect("error event");
++                let paths = event
++                    .paths
++                    .iter()
++                    .map(|p| p.strip_prefix(base).unwrap().to_string_lossy().into_owned())
++                    .collect();
++                (event.kind, paths)
++            })
++            .collect()
++    }
++}
++
++fn ev(kind: EventKind, paths: &[&str]) -> (EventKind, Vec<String>) {
++    (kind, paths.iter().map(|p| p.to_string()).collect())
++}
++
++fn created_file(path: &str) -> (EventKind, Vec<String>) {
++    ev(EventKind::Create(CreateKind::File), &[path])
++}
++
++fn created_dir(path: &str) -> (EventKind, Vec<String>) {
++    ev(EventKind::Create(CreateKind::Folder), &[path])
++}
++
++fn sorted(mut events: Vec<(EventKind, Vec<String>)>) -> Vec<(EventKind, Vec<String>)> {
++    events.sort_by(|a, b| {
++        a.1.cmp(&b.1)
++            .then_with(|| format!("{:?}", a.0).cmp(&format!("{:?}", b.0)))
++    });
++    events
++}
++
++#[test]
++fn subtree_takes_one_request_and_examines_only_the_named_entry() {
++    let mut f = Fixture::new(true, 8, 1000);
++    f.mkdir("src/deep");
++    f.write("src/deep/a.rs", "a");
++    f.watch("", true).unwrap();
++    assert_eq!(f.live(), 1);
++    assert_eq!(f.budget.used(), 1);
++
++    let lists = f.state.lock().unwrap().lists;
++    f.write("src/deep/a.rs", "changed");
++    f.named("", "src/deep/a.rs");
++    assert_eq!(
++        f.take(),
++        vec![ev(
++            EventKind::Modify(ModifyKind::Data(DataChange::Any)),
++            &["src/deep/a.rs"]
++        )]
++    );
++    assert_eq!(
++        f.state.lock().unwrap().lists,
++        lists,
++        "a named change lists nothing"
++    );
++
++    f.write("src/b.rs", "b");
++    f.named("", "src/b.rs");
++    assert_eq!(f.take(), vec![created_file("src/b.rs")]);
++
++    fs::remove_file(f.path("src/b.rs")).unwrap();
++    f.named("", "src/b.rs");
++    assert_eq!(
++        f.take(),
++        vec![ev(EventKind::Remove(RemoveKind::File), &["src/b.rs"])]
++    );
++}
++
++#[test]
++fn a_new_directory_is_announced_with_its_contents() {
++    let mut f = Fixture::new(true, 8, 1000);
++    f.watch("", true).unwrap();
++    f.mkdir("new/inner");
++    f.write("new/inner/x", "x");
++    // Only the deepest change was named: the unknown directories on the way
++    // are the real news.
++    f.named("", "new/inner/x");
++    assert_eq!(
++        sorted(f.take()),
++        vec![
++            created_dir("new"),
++            created_dir("new/inner"),
++            created_file("new/inner/x")
++        ]
++    );
++    // And now known: a change below is a modification.
++    f.write("new/inner/x", "xx");
++    f.named("", "new/inner/x");
++    assert_eq!(
++        f.take(),
++        vec![ev(
++            EventKind::Modify(ModifyKind::Data(DataChange::Any)),
++            &["new/inner/x"]
++        )]
++    );
++}
++
++#[test]
++fn a_removed_directory_forgets_its_subtree() {
++    let mut f = Fixture::new(true, 8, 1000);
++    f.mkdir("gone/sub");
++    f.write("gone/sub/f", "f");
++    f.write("keep", "k");
++    f.watch("", true).unwrap();
++    fs::remove_dir_all(f.path("gone")).unwrap();
++    f.named("", "gone");
++    assert_eq!(
++        f.take(),
++        vec![ev(EventKind::Remove(RemoveKind::Folder), &["gone"])]
++    );
++    f.mkdir("gone");
++    f.named("", "gone");
++    assert_eq!(f.take(), vec![created_dir("gone")]);
++}
++
++#[test]
++fn a_rescan_compares_the_whole_tree() {
++    let mut f = Fixture::new(true, 8, 1000);
++    f.mkdir("a/b");
++    f.write("a/b/old", "same");
++    f.write("a/edit", "1");
++    f.write("a/drop", "d");
++    f.watch("", true).unwrap();
++
++    fs::rename(f.path("a/b/old"), f.path("a/b/new")).unwrap();
++    f.write("a/edit", "22");
++    fs::remove_file(f.path("a/drop")).unwrap();
++    f.mkdir("c");
++    f.write("c/f", "f");
++    f.rescan("");
++    assert_eq!(
++        sorted(f.take()),
++        sorted(vec![
++            ev(
++                EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
++                &["a/b/old", "a/b/new"]
++            ),
++            ev(
++                EventKind::Modify(ModifyKind::Data(DataChange::Any)),
++                &["a/edit"]
++            ),
++            ev(EventKind::Remove(RemoveKind::File), &["a/drop"]),
++            created_dir("c"),
++            created_file("c/f"),
++        ])
++    );
++    f.rescan("");
++    assert!(f.take().is_empty(), "nothing changed since");
++}
++
++#[test]
++fn a_renamed_directory_is_one_event_and_stays_watched() {
++    let mut f = Fixture::new(false, 8, 1000);
++    f.mkdir("old/sub");
++    f.write("old/sub/f", "f");
++    f.watch("", true).unwrap();
++    assert_eq!(f.live(), 3);
++    fs::rename(f.path("old"), f.path("new")).unwrap();
++    f.changed("");
++    assert_eq!(
++        f.take(),
++        vec![ev(
++            EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
++            &["old", "new"]
++        )]
++    );
++    assert_eq!(f.live(), 3, "requests moved to the new names");
++    f.write("new/sub/g", "g");
++    f.changed("new/sub");
++    assert_eq!(f.take(), vec![created_file("new/sub/g")]);
++}
++
++#[test]
++fn without_subtree_support_every_directory_has_its_request() {
++    let mut f = Fixture::new(false, 8, 1000);
++    f.mkdir("x/y");
++    f.watch("", true).unwrap();
++    assert_eq!(f.live(), 3);
++    assert_eq!(f.budget.used(), 3);
++
++    f.write("x/y/file", "1");
++    f.changed("x/y");
++    assert_eq!(f.take(), vec![created_file("x/y/file")]);
++
++    f.mkdir("x/z");
++    f.changed("x");
++    assert_eq!(f.take(), vec![created_dir("x/z")]);
++    assert_eq!(f.live(), 4, "the new directory got its request");
++
++    fs::remove_dir_all(f.path("x")).unwrap();
++    f.changed("");
++    assert_eq!(
++        f.take(),
++        vec![ev(EventKind::Remove(RemoveKind::Folder), &["x"])]
++    );
++    assert_eq!(f.live(), 1, "requests below x ended");
++    assert_eq!(f.budget.used(), 1);
++}
++
++#[test]
++fn a_tree_over_the_budget_is_refused_whole() {
++    let mut f = Fixture::new(false, 3, 1000);
++    f.mkdir("a/b/c");
++    let error = f.watch("", true).unwrap_err();
++    assert!(matches!(error.kind, ErrorKind::MaxFilesWatch), "{error:?}");
++    assert_eq!(f.live(), 0);
++    assert_eq!(f.budget.used(), 0);
++    // A handler with recursive requests needs one.
++    let mut g = Fixture::new(true, 1, 1000);
++    g.mkdir("a/b/c");
++    g.watch("", true).unwrap();
++    assert_eq!(g.budget.used(), 1);
++}
++
++#[test]
++fn a_non_recursive_watch_reads_its_directory_only() {
++    let mut f = Fixture::new(true, 8, 1000);
++    f.mkdir("sub");
++    f.watch("", false).unwrap();
++    assert_eq!(
++        f.state.lock().unwrap().live[0].2,
++        false,
++        "a classic request"
++    );
++    f.write("sub/inside", "i");
++    f.write("top", "t");
++    f.mkdir("more/deeper");
++    f.changed("");
++    assert_eq!(
++        sorted(f.take()),
++        vec![created_dir("more"), created_file("top")]
++    );
++}
++
++#[test]
++fn a_file_watch_follows_its_name() {
++    let mut f = Fixture::new(true, 8, 1000);
++    f.write("f", "1");
++    f.watch("f", true).unwrap();
++    f.write("f", "12");
++    f.changed("f");
++    assert_eq!(
++        f.take(),
++        vec![ev(
++            EventKind::Modify(ModifyKind::Data(DataChange::Any)),
++            &["f"]
++        )]
++    );
++    fs::remove_file(f.path("f")).unwrap();
++    f.changed("f");
++    assert_eq!(
++        f.take(),
++        vec![ev(EventKind::Remove(RemoveKind::File), &["f"])]
++    );
++    f.write("f", "back");
++    f.changed("f");
++    assert_eq!(f.take(), vec![created_file("f")]);
++}
++
++#[test]
++fn unwatch_ends_everything_and_late_messages_are_ignored() {
++    let mut f = Fixture::new(false, 8, 1000);
++    f.mkdir("a/b");
++    f.watch("", true).unwrap();
++    let id = f.id("a");
++    f.engine.unwatch(&f.path("")).unwrap();
++    assert_eq!(f.live(), 0);
++    assert_eq!(f.budget.used(), 0);
++    f.write("a/late", "l");
++    f.engine.handle([Message {
++        id,
++        delivery: Delivery::Changed,
++    }]);
++    assert!(f.take().is_empty());
++    let missing = f.engine.unwatch(&f.path("")).unwrap_err();
++    assert!(matches!(missing.kind, ErrorKind::WatchNotFound));
++}
++
++#[test]
++fn watching_again_replaces() {
++    let mut f = Fixture::new(false, 8, 1000);
++    f.mkdir("a");
++    f.watch("", true).unwrap();
++    f.watch("", false).unwrap();
++    assert_eq!(f.live(), 1);
++    assert_eq!(f.engine.watched(), vec![(f.path(""), false)]);
++}
++
++#[test]
++fn a_missing_path_is_path_not_found() {
++    let mut f = Fixture::new(true, 8, 1000);
++    let error = f.watch("absent", true).unwrap_err();
++    assert!(matches!(error.kind, ErrorKind::PathNotFound));
++    assert_eq!(f.budget.used(), 0);
++}
++
++#[test]
++fn past_the_entry_limit_events_are_unclassified() {
++    let mut f = Fixture::new(true, 8, 3);
++    for name in ["a", "b", "c", "d"] {
++        f.write(name, name);
++    }
++    f.watch("", true).unwrap();
++    f.write("e", "e");
++    f.named("", "e");
++    assert_eq!(f.take(), vec![ev(EventKind::Any, &["e"])]);
++    fs::remove_file(f.path("a")).unwrap();
++    f.named("", "a");
++    assert_eq!(
++        f.take(),
++        vec![ev(EventKind::Remove(RemoveKind::Any), &["a"])]
++    );
++    f.rescan("");
++    let events = std::mem::take(&mut *f.events.lock().unwrap());
++    assert_eq!(events.len(), 1);
++    assert!(events[0].as_ref().unwrap().need_rescan());
++}
++
++#[test]
++fn the_watched_directory_going_away_is_reported() {
++    let mut f = Fixture::new(false, 8, 1000);
++    f.mkdir("w/inner");
++    f.watch("w", true).unwrap();
++    assert_eq!(f.live(), 2);
++    fs::remove_dir_all(f.path("w")).unwrap();
++    f.changed("w");
++    assert_eq!(
++        f.take(),
++        vec![ev(EventKind::Remove(RemoveKind::Folder), &["w"])]
++    );
++    assert_eq!(
++        f.live(),
++        1,
++        "the root keeps its request: the name may come back"
++    );
++}
++
++#[test]
++fn a_batch_reads_each_directory_once() {
++    let mut f = Fixture::new(false, 8, 1000);
++    f.mkdir("d");
++    f.watch("", true).unwrap();
++    let id = f.id("d");
++    f.write("d/1", "1");
++    f.write("d/2", "2");
++    let lists = f.state.lock().unwrap().lists;
++    f.engine.handle((0..5).map(|_| Message {
++        id,
++        delivery: Delivery::Changed,
++    }));
++    assert_eq!(f.state.lock().unwrap().lists, lists + 1);
++    assert_eq!(
++        sorted(f.take()),
++        vec![created_file("d/1"), created_file("d/2")]
++    );
++}
+diff --git a/notify/src/aros/mod.rs b/notify/src/aros/mod.rs
+new file mode 100644
+index 0000000..2bb82cf
+--- /dev/null
++++ b/notify/src/aros/mod.rs
+@@ -0,0 +1,561 @@
++//! Watcher implementation for AROS, on dos.library file notification
++//! (`StartNotify()`/`EndNotify()`).
++//!
++//! # How it watches
++//!
++//! A dedicated thread owns an exec message port. Every DOS notification
++//! request sends its messages there with `NRF_WAIT_REPLY`, so a handler
++//! coalesces a burst of changes instead of queueing a message per change.
++//! The thread sleeps in `Wait()` until a notification or a command arrives;
++//! nothing polls.
++//!
++//! * A **file** gets one classic request on its name; it survives the file
++//!   being deleted and created again.
++//! * A **directory, non-recursively**, gets one classic request: the handler
++//!   reports a change to any of its entries, and the thread re-reads that
++//!   directory (one `ExAll()`) and compares it with its snapshot.
++//! * A **directory, recursively**, gets one `NRF_SUBTREE` request when the
++//!   handler supports them (AFS+): each message names the changed entry
++//!   relative to the watched directory, and only that entry is examined. A
++//!   handler that coalesced several changes, saw a move inside the tree or
++//!   could not represent a name asks for a rescan, and the thread walks the
++//!   tree and compares it with its snapshot. On a handler without recursive
++//!   requests (the RAM disk, FAT) every directory of the tree gets a classic
++//!   request instead, added and ended as directories appear and disappear.
++//!
++//! Events are classified from the snapshot: `Create`, `Remove` and
++//! `Modify(Data)` for files, `Modify(Name(Both))` when one entry of a
++//! directory left and an identical one arrived in the same re-read. DOS
++//! reports content changes when the file is closed.
++//!
++//! # Limits and fallback
++//!
++//! Handlers keep their requests in a table shared by every program on the
++//! volume (AFS+: 256 per volume). A process holds at most 128 requests
++//! through this backend, or `NOTIFY_AROS_MAX_REQUESTS`. A recursive watch
++//! takes one on a handler with recursive requests and one per directory
++//! otherwise; a watch that would need more fails with
++//! [`ErrorKind::MaxFilesWatch`](crate::ErrorKind::MaxFilesWatch) and holds
++//! nothing, so the caller can fall back to [`PollWatcher`](crate::PollWatcher)
++//! for that path. A handler without notification support fails the watch
++//! with an I/O error of kind `Unsupported`.
++//!
++//! A recursive tree keeps a snapshot of at most 200 000 entries, or
++//! `NOTIFY_AROS_MAX_ENTRIES` (about 100 bytes each). Past it the snapshot is
++//! dropped: events carry the named path with `EventKind::Any` or
++//! `Remove(Any)`, and a rescan request becomes an event with
++//! [`Flag::Rescan`](crate::event::Flag::Rescan).
++//!
++//! Symbolic links are reported, never followed.
++//!
++//! # Program exit
++//!
++//! Dropping the watcher ends every request. A program that ends without
++//! dropping it is covered too: the C library cancels the threads still
++//! running at exit, which signals `SIGBREAKF_CTRL_C`, and the watcher thread
++//! ends its requests before it stops. A request left registered would keep
++//! its handler slot and receive messages until the next boot.
++
++mod engine;
++
++#[cfg(target_os = "aros")]
++pub use self::watcher::ArosWatcher;
++
++#[cfg(target_os = "aros")]
++mod watcher {
++    use super::engine::{Budget, Delivery, Dos, Engine, Kind, Message, Meta};
++    use crate::{Config, Error, EventHandler, RecursiveMode, Result, Watcher, WatcherKind};
++    use std::collections::VecDeque;
++    use std::ffi::{c_char, c_void, CString, OsString};
++    use std::io;
++    use std::os::unix::ffi::OsStringExt;
++    use std::path::{Path, PathBuf};
++    use std::sync::mpsc;
++    use std::sync::{Arc, Mutex, OnceLock};
++    use std::thread;
++    use std::time::{Duration, Instant};
++
++    type EntryFn = unsafe extern "C" fn(*mut c_void, *const u8, u32, i32, u64, u64);
++
++    extern "C" {
++        fn notify_aros_open() -> *mut c_void;
++        fn notify_aros_close(port: *mut c_void);
++        fn notify_aros_wake(port: *mut c_void);
++        fn notify_aros_wait(port: *mut c_void) -> u32;
++        fn notify_aros_delay(ticks: u32);
++        fn notify_aros_start(
++            port: *mut c_void,
++            name: *const c_char,
++            id: u64,
++            subtree: i32,
++            active: *mut i32,
++            error: *mut i32,
++        ) -> *mut c_void;
++        fn notify_aros_end(request: *mut c_void);
++        fn notify_aros_free(request: *mut c_void);
++        fn notify_aros_next(
++            port: *mut c_void,
++            id: *mut u64,
++            kind: *mut u32,
++            name: *mut u8,
++            capacity: u32,
++            length: *mut u32,
++        ) -> i32;
++        fn notify_aros_list(
++            path: *const c_char,
++            entry: EntryFn,
++            context: *mut c_void,
++            error: *mut i32,
++        ) -> i32;
++        fn notify_aros_stat(
++            path: *const c_char,
++            kind: *mut i32,
++            size: *mut u64,
++            stamp: *mut u64,
++            error: *mut i32,
++        ) -> i32;
++    }
++
++    const MESSAGES: u32 = 1;
++    const WAKE: u32 = 2;
++    const STOP: u32 = 4;
++    const PATH: u32 = 1;
++    const RESCAN: u32 = 2;
++
++    /// How long a burst of notifications is gathered before it is read, in
++    /// DOS ticks (1/50 s). The thread sleeps with `Delay()`, which is not a
++    /// cancellation point (see `run`).
++    const GATHER_TICKS: u32 = 1;
++    /// The longest a burst delays its events.
++    const GATHER_LIMIT: Duration = Duration::from_millis(200);
++    /// How long an ended request's memory is kept for a late reply.
++    const GRACE: Duration = Duration::from_secs(2);
++
++    fn env_limit(name: &str, default: usize) -> usize {
++        std::env::var(name)
++            .ok()
++            .and_then(|value| value.trim().parse().ok())
++            .filter(|&n| n > 0)
++            .unwrap_or(default)
++    }
++
++    fn budget() -> Arc<Budget> {
++        static BUDGET: OnceLock<Arc<Budget>> = OnceLock::new();
++        BUDGET
++            .get_or_init(|| Arc::new(Budget::new(env_limit("NOTIFY_AROS_MAX_REQUESTS", 128))))
++            .clone()
++    }
++
++    /// A DOS name for `path`, undoing what Rust's path joins produce, as the
++    /// standard library does for its own calls: `DATA:/src` is `DATA:src`
++    /// (a slash after the colon would mean the parent of the volume), and
++    /// empty and `.` components vanish.
++    fn dos_name(path: &Path) -> io::Result<CString> {
++        let bytes = path.as_os_str().as_encoded_bytes();
++        let mut out = Vec::with_capacity(bytes.len());
++        let rest = match bytes.iter().position(|&b| b == b':') {
++            Some(colon) => {
++                out.extend_from_slice(&bytes[..=colon]);
++                let rest = &bytes[colon + 1..];
++                rest.strip_prefix(b"/").unwrap_or(rest)
++            }
++            None => bytes,
++        };
++        let mut first = true;
++        for component in rest
++            .split(|&b| b == b'/')
++            .filter(|c| !c.is_empty() && *c != b".")
++        {
++            if !first {
++                out.push(b'/');
++            }
++            first = false;
++            out.extend_from_slice(if component == b".." { b"" } else { component });
++        }
++        CString::new(out).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))
++    }
++
++    fn dos_error(code: i32) -> io::Error {
++        let kind = match code {
++            103 => io::ErrorKind::OutOfMemory,          // ERROR_NO_FREE_STORE
++            204 | 205 | 218 => io::ErrorKind::NotFound, // DIR/OBJECT_NOT_FOUND, DEVICE_NOT_MOUNTED
++            209 => io::ErrorKind::Unsupported,          // ERROR_ACTION_NOT_KNOWN
++            212 => io::ErrorKind::InvalidInput,         // ERROR_OBJECT_WRONG_TYPE
++            _ => io::ErrorKind::Other,
++        };
++        io::Error::new(kind, format!("AROS DOS error {code}"))
++    }
++
++    fn meta(kind: i32, size: u64, stamp: u64) -> Meta {
++        let kind = match kind {
++            0 => Kind::File,
++            1 => Kind::Dir,
++            _ => Kind::Other,
++        };
++        Meta { kind, size, stamp }
++    }
++
++    /// The port of the watcher thread: created there, woken from anywhere.
++    #[derive(Clone, Copy)]
++    struct Port(*mut c_void);
++    // SAFETY: notify_aros_wake() only Signal()s the owning task; every other
++    // call is made by the thread that opened the port.
++    unsafe impl Send for Port {}
++    unsafe impl Sync for Port {}
++
++    struct Request(*mut c_void);
++    // SAFETY: the request is only touched by the watcher thread.
++    unsafe impl Send for Request {}
++
++    struct ArosDos {
++        port: Port,
++        ended: VecDeque<(Instant, Request)>,
++    }
++
++    impl ArosDos {
++        /// Frees ended requests once no handler can still be replying to them.
++        fn reap(&mut self, all: bool) {
++            while let Some((when, _)) = self.ended.front() {
++                if !all && when.elapsed() < GRACE {
++                    break;
++                }
++                let (_, request) = self.ended.pop_front().expect("front");
++                unsafe { notify_aros_free(request.0) };
++            }
++        }
++
++        fn drain(&mut self, batch: &mut Vec<Message>) -> usize {
++            let mut name = [0u8; 1024];
++            let mut count = 0;
++            loop {
++                let (mut id, mut kind, mut length) = (0u64, 0u32, 0u32);
++                let got = unsafe {
++                    notify_aros_next(
++                        self.port.0,
++                        &mut id,
++                        &mut kind,
++                        name.as_mut_ptr(),
++                        name.len() as u32,
++                        &mut length,
++                    )
++                };
++                if got == 0 {
++                    return count;
++                }
++                count += 1;
++                let delivery = match kind {
++                    PATH => Delivery::Path(name[..length as usize].to_vec()),
++                    RESCAN => Delivery::Rescan,
++                    _ => Delivery::Changed,
++                };
++                batch.push(Message { id, delivery });
++            }
++        }
++    }
++
++    unsafe extern "C" fn push_entry(
++        context: *mut c_void,
++        name: *const u8,
++        length: u32,
++        kind: i32,
++        size: u64,
++        stamp: u64,
++    ) {
++        let out = &mut *(context as *mut Vec<(OsString, Meta)>);
++        let name = std::slice::from_raw_parts(name, length as usize).to_vec();
++        out.push((OsString::from_vec(name), meta(kind, size, stamp)));
++    }
++
++    impl Dos for ArosDos {
++        type Request = Request;
++
++        fn start(&mut self, path: &Path, id: u64, subtree: bool) -> io::Result<(Request, bool)> {
++            let name = dos_name(path)?;
++            let (mut active, mut error) = (0i32, 0i32);
++            let request = unsafe {
++                notify_aros_start(
++                    self.port.0,
++                    name.as_ptr(),
++                    id,
++                    subtree as i32,
++                    &mut active,
++                    &mut error,
++                )
++            };
++            if request.is_null() {
++                return Err(dos_error(error));
++            }
++            Ok((Request(request), active != 0))
++        }
++
++        fn end(&mut self, request: Request) {
++            unsafe { notify_aros_end(request.0) };
++            self.ended.push_back((Instant::now(), request));
++        }
++
++        fn list(&mut self, dir: &Path, out: &mut Vec<(OsString, Meta)>) -> io::Result<()> {
++            let name = dos_name(dir)?;
++            let mut error = 0i32;
++            let result = unsafe {
++                notify_aros_list(
++                    name.as_ptr(),
++                    push_entry,
++                    out as *mut _ as *mut c_void,
++                    &mut error,
++                )
++            };
++            if result < 0 {
++                return Err(dos_error(error));
++            }
++            Ok(())
++        }
++
++        fn stat(&mut self, path: &Path) -> io::Result<Option<Meta>> {
++            let name = dos_name(path)?;
++            let (mut kind, mut size, mut stamp, mut error) = (0i32, 0u64, 0u64, 0i32);
++            match unsafe {
++                notify_aros_stat(name.as_ptr(), &mut kind, &mut size, &mut stamp, &mut error)
++            } {
++                0 => Ok(None),
++                1 => Ok(Some(meta(kind, size, stamp))),
++                // Held exclusively, so being written: a file whose size and
++                // date compare unequal to anything remembered.
++                2 => Ok(Some(Meta {
++                    kind: Kind::File,
++                    size: u64::MAX,
++                    stamp: u64::MAX,
++                })),
++                _ => Err(dos_error(error)),
++            }
++        }
++    }
++
++    enum Command {
++        Watch(PathBuf, PathBuf, bool, mpsc::Sender<Result<()>>),
++        Unwatch(PathBuf, mpsc::Sender<Result<()>>),
++        Watched(mpsc::Sender<Vec<(PathBuf, bool)>>),
++        Shutdown,
++    }
++
++    #[derive(Default)]
++    struct Queue {
++        commands: Vec<Command>,
++        /// The thread has ended and its port is gone.
++        stopped: bool,
++    }
++
++    struct Shared {
++        port: Port,
++        queue: Mutex<Queue>,
++    }
++
++    impl Shared {
++        fn queue(&self) -> std::sync::MutexGuard<'_, Queue> {
++            self.queue.lock().unwrap_or_else(|e| e.into_inner())
++        }
++
++        /// Queues a command and wakes the thread. Once it has stopped the
++        /// command is dropped, which fails the request waiting on it.
++        fn send(&self, command: Command) {
++            let mut queue = self.queue();
++            if !queue.stopped {
++                queue.commands.push(command);
++                // Under the lock: the thread closes its port only after
++                // marking itself stopped under the same lock.
++                unsafe { notify_aros_wake(self.port.0) };
++            }
++        }
++    }
++
++    /// Watcher on AROS DOS notifications. See the [module documentation](super).
++    pub struct ArosWatcher {
++        shared: Arc<Shared>,
++        thread: Option<thread::JoinHandle<()>>,
++    }
++
++    impl std::fmt::Debug for ArosWatcher {
++        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++            f.debug_struct("ArosWatcher").finish_non_exhaustive()
++        }
++    }
++
++    /// The watcher thread. It ends on `Shutdown` (the watcher dropped) or on
++    /// `SIGBREAKF_CTRL_C`: when a program ends without dropping its watcher,
++    /// the C library cancels the threads still running, and one that does
++    /// not end would be parked with its requests still registered, holding
++    /// handler slots and receiving messages until the next boot. Nothing
++    /// before the requests are ended is a cancellation point.
++    fn run(shared: Arc<Shared>, mut engine: Engine<ArosDos>) {
++        let mut batch = Vec::new();
++        'serve: loop {
++            let got = unsafe { notify_aros_wait(shared.port.0) };
++            if got & STOP != 0 {
++                break 'serve;
++            }
++            if got & WAKE != 0 {
++                let commands = std::mem::take(&mut shared.queue().commands);
++                for command in commands {
++                    match command {
++                        Command::Watch(user, abs, recursive, reply) => {
++                            let _ = reply.send(engine.watch(&user, &abs, recursive));
++                        }
++                        Command::Unwatch(user, reply) => {
++                            let _ = reply.send(engine.unwatch(&user));
++                        }
++                        Command::Watched(reply) => {
++                            let _ = reply.send(engine.watched());
++                        }
++                        Command::Shutdown => break 'serve,
++                    }
++                }
++            }
++            if got & MESSAGES != 0 && engine.dos_mut().drain(&mut batch) > 0 {
++                // Replies went back at once, so a burst keeps arriving as
++                // messages; read once it pauses, or after GATHER_LIMIT.
++                let started = Instant::now();
++                loop {
++                    unsafe { notify_aros_delay(GATHER_TICKS) };
++                    if engine.dos_mut().drain(&mut batch) == 0 || started.elapsed() >= GATHER_LIMIT
++                    {
++                        break;
++                    }
++                }
++                engine.handle(batch.drain(..));
++            }
++            engine.dos_mut().reap(false);
++        }
++        engine.clear();
++        let mut late = Vec::new();
++        engine.dos_mut().drain(&mut late);
++        // Let the handlers take the last replies back before the requests go.
++        unsafe { notify_aros_delay(3) };
++        engine.dos_mut().reap(true);
++        drop(engine);
++        let pending = {
++            let mut queue = shared.queue();
++            queue.stopped = true;
++            std::mem::take(&mut queue.commands)
++        };
++        drop(pending);
++        unsafe { notify_aros_close(shared.port.0) };
++    }
++
++    impl ArosWatcher {
++        fn request<T>(&self, command: impl FnOnce(mpsc::Sender<T>) -> Command) -> Result<T> {
++            let (reply, answer) = mpsc::channel();
++            self.shared.send(command(reply));
++            answer
++                .recv()
++                .map_err(|_| Error::generic("the AROS watcher thread has stopped"))
++        }
++    }
++
++    impl Watcher for ArosWatcher {
++        fn new<F: EventHandler>(event_handler: F, config: Config) -> Result<Self> {
++            let mut event_handler = event_handler;
++            let emit = super::filter(config, move |event| event_handler.handle_event(event));
++            let (ready, opened) = mpsc::channel::<Option<Port>>();
++            let (start, started) = mpsc::channel::<Arc<Shared>>();
++            let thread = thread::Builder::new()
++                .name("notify-rs aros loop".to_string())
++                .stack_size(256 * 1024)
++                .spawn(move || {
++                    let port = unsafe { notify_aros_open() };
++                    if port.is_null() {
++                        let _ = ready.send(None);
++                        return;
++                    }
++                    let port = Port(port);
++                    let _ = ready.send(Some(port));
++                    let Ok(shared) = started.recv() else {
++                        unsafe { notify_aros_close(port.0) };
++                        return;
++                    };
++                    let dos = ArosDos {
++                        port,
++                        ended: VecDeque::new(),
++                    };
++                    let engine = Engine::new(
++                        dos,
++                        emit,
++                        budget(),
++                        env_limit("NOTIFY_AROS_MAX_ENTRIES", 200_000),
++                    );
++                    run(shared, engine);
++                })
++                .map_err(Error::io)?;
++            let Some(port) = opened.recv().ok().flatten() else {
++                let _ = thread.join();
++                return Err(Error::generic(
++                    "cannot open a message port for DOS notifications",
++                ));
++            };
++            let shared = Arc::new(Shared {
++                port,
++                queue: Mutex::new(Queue::default()),
++            });
++            let _ = start.send(shared.clone());
++            Ok(Self {
++                shared,
++                thread: Some(thread),
++            })
++        }
++
++        fn watch(&mut self, path: &Path, recursive_mode: RecursiveMode) -> Result<()> {
++            let abs = std::path::absolute(path)
++                .map_err(|error| Error::io(error).add_path(path.to_path_buf()))?;
++            let recursive = recursive_mode == RecursiveMode::Recursive;
++            self.request(|reply| Command::Watch(path.to_path_buf(), abs, recursive, reply))?
++        }
++
++        fn unwatch(&mut self, path: &Path) -> Result<()> {
++            self.request(|reply| Command::Unwatch(path.to_path_buf(), reply))?
++        }
++
++        fn watched_paths(&self) -> Result<Vec<(PathBuf, RecursiveMode)>> {
++            self.request(Command::Watched).map(modes)
++        }
++
++        fn kind() -> WatcherKind {
++            WatcherKind::DosNotify
++        }
++    }
++
++    impl Drop for ArosWatcher {
++        fn drop(&mut self) {
++            self.shared.send(Command::Shutdown);
++            if let Some(thread) = self.thread.take() {
++                let _ = thread.join();
++            }
++        }
++    }
++
++    fn modes(watched: Vec<(PathBuf, bool)>) -> Vec<(PathBuf, RecursiveMode)> {
++        watched
++            .into_iter()
++            .map(|(path, recursive)| {
++                (
++                    path,
++                    if recursive {
++                        RecursiveMode::Recursive
++                    } else {
++                        RecursiveMode::NonRecursive
++                    },
++                )
++            })
++            .collect()
++    }
++}
++
++/// The event sink: the handler behind the configured event-kind mask.
++#[cfg(target_os = "aros")]
++fn filter(
++    config: crate::Config,
++    mut handler: impl FnMut(crate::Result<crate::Event>) + Send + 'static,
++) -> Box<dyn FnMut(crate::Result<crate::Event>) + Send> {
++    let mask = config.event_kinds();
++    Box::new(move |event| match &event {
++        Ok(event) if !mask.matches(&event.kind) => {}
++        _ => handler(event),
++    })
++}
+diff --git a/notify/src/lib.rs b/notify/src/lib.rs
+index 5367125..f257573 100644
+--- a/notify/src/lib.rs
++++ b/notify/src/lib.rs
+@@ -212,6 +212,8 @@ pub use null::NullWatcher;
+ pub use poll::PollWatcher;
+ #[cfg(target_os = "windows")]
+ pub use windows::ReadDirectoryChangesWatcher;
++#[cfg(target_os = "aros")]
++pub use crate::aros::ArosWatcher;
+ 
+ #[cfg(all(target_os = "macos", not(feature = "macos_kqueue")))]
+ pub mod fsevent;
+@@ -228,6 +230,10 @@ pub mod inotify;
+ pub mod kqueue;
+ #[cfg(target_os = "windows")]
+ pub mod windows;
++#[cfg(target_os = "aros")]
++pub mod aros;
++#[cfg(all(test, not(target_os = "aros")))]
++mod aros;
+ 
+ pub mod null;
+ pub mod poll;
+@@ -321,6 +327,8 @@ pub enum WatcherKind {
+     ReadDirectoryChangesWatcher,
+     /// Fake watcher for testing
+     NullWatcher,
++    /// AROS DOS notification backend (StartNotify)
++    DosNotify,
+ }
+ 
+ /// Type that can deliver file activity notifications
+@@ -484,7 +492,11 @@ pub type RecommendedWatcher = ReadDirectoryChangesWatcher;
+ ))]
+ pub type RecommendedWatcher = KqueueWatcher;
+ /// The recommended [`Watcher`] implementation for the current platform
++#[cfg(target_os = "aros")]
++pub type RecommendedWatcher = ArosWatcher;
++/// The recommended [`Watcher`] implementation for the current platform
+ #[cfg(not(any(
++    target_os = "aros",
+     target_os = "linux",
+     target_os = "android",
+     target_os = "macos",

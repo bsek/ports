@@ -1,0 +1,336 @@
+diff -ruN -x .cargo-ok -x .cargo_vcs_info.json -x .git -x target -x *.orig mio-1.2.5.orig/src/poll.rs mio-1.2.5/src/poll.rs
+--- mio-1.2.5.orig/src/poll.rs	2006-07-24 03:21:28
++++ mio-1.2.5/src/poll.rs	2026-12-14 17:02:28
+@@ -7,6 +7,7 @@
+         target_os = "nuttx",
+         target_os = "fuchsia",
+         target_os = "haiku",
++        target_os = "aros",
+         target_os = "hermit",
+         target_os = "hurd",
+         target_os = "nto",
+@@ -449,6 +450,7 @@
+         target_os = "nuttx",
+         target_os = "fuchsia",
+         target_os = "haiku",
++        target_os = "aros",
+         target_os = "hermit",
+         target_os = "hurd",
+         target_os = "nto",
+@@ -752,6 +754,7 @@
+         target_os = "espidf",
+         target_os = "nuttx",
+         target_os = "haiku",
++        target_os = "aros",
+         target_os = "fuchsia",
+         target_os = "hermit",
+         target_os = "hurd",
+@@ -775,6 +778,7 @@
+         target_os = "espidf",
+         target_os = "nuttx",
+         target_os = "haiku",
++        target_os = "aros",
+         target_os = "fuchsia",
+         target_os = "hermit",
+         target_os = "hurd",
+diff -ruN -x .cargo-ok -x .cargo_vcs_info.json -x .git -x target -x *.orig mio-1.2.5.orig/src/sys/unix/mod.rs mio-1.2.5/src/sys/unix/mod.rs
+--- mio-1.2.5.orig/src/sys/unix/mod.rs	2006-07-24 03:21:28
++++ mio-1.2.5/src/sys/unix/mod.rs	2026-12-14 17:02:28
+@@ -50,7 +50,8 @@
+         target_os = "nuttx",
+         target_os = "fuchsia",
+         target_os = "haiku",
+-        target_os = "hermit",
++        target_os = "aros",
++                target_os = "hermit",
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "vita",
+@@ -110,7 +111,7 @@
+         target_os = "aix",
+         target_os = "emscripten",
+         target_os = "haiku",
+-        target_os = "hurd",
++                target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+         all(mio_unsupported_force_poll_poll, target_os = "solaris"),
+@@ -119,6 +120,7 @@
+         all(target_os = "wasi", target_env = "p1")
+     ), path = "waker/pipe.rs")]
+     #[cfg_attr(any(target_os = "horizon", all(target_os = "wasi", not(target_env = "p1"))), path = "waker/single_threaded.rs")]
++    #[cfg_attr(target_os = "aros", path = "waker/aros.rs")]
+     mod waker;
+     #[cfg(all(not(mio_unsupported_force_poll_poll), target_os = "solaris"))]
+     pub(crate) use self::waker::Waker;
+@@ -162,7 +164,8 @@
+             target_os = "dragonfly",
+             target_os = "emscripten",
+             target_os = "haiku",
+-            target_os = "hurd",
++            target_os = "aros",
++                    target_os = "hurd",
+             target_os = "netbsd",
+             target_os = "nto",
+             target_os = "openbsd",
+diff -ruN -x .cargo-ok -x .cargo_vcs_info.json -x .git -x target -x *.orig mio-1.2.5.orig/src/sys/unix/net.rs mio-1.2.5/src/sys/unix/net.rs
+--- mio-1.2.5.orig/src/sys/unix/net.rs	2006-07-24 03:21:28
++++ mio-1.2.5/src/sys/unix/net.rs	2026-12-14 17:02:28
+@@ -66,7 +66,8 @@
+         target_os = "watchos",
+         target_os = "espidf",
+         target_os = "haiku",
+-        target_os = "vita",
++        target_os = "aros",
++                target_os = "vita",
+         target_os = "nto",
+     ))]
+     {
+@@ -125,7 +126,8 @@
+                     target_os = "dragonfly",
+                     target_os = "freebsd",
+                     target_os = "haiku",
+-                    target_os = "hurd",
++                    target_os = "aros",
++                                        target_os = "hurd",
+                     target_os = "ios",
+                     target_os = "macos",
+                     target_os = "netbsd",
+@@ -161,7 +163,8 @@
+                     target_os = "dragonfly",
+                     target_os = "freebsd",
+                     target_os = "haiku",
+-                    target_os = "hurd",
++                    target_os = "aros",
++                                        target_os = "hurd",
+                     target_os = "ios",
+                     target_os = "macos",
+                     target_os = "netbsd",
+diff -ruN -x .cargo-ok -x .cargo_vcs_info.json -x .git -x target -x *.orig mio-1.2.5.orig/src/sys/unix/pipe.rs mio-1.2.5/src/sys/unix/pipe.rs
+--- mio-1.2.5.orig/src/sys/unix/pipe.rs	2006-07-24 03:21:28
++++ mio-1.2.5/src/sys/unix/pipe.rs	2026-12-14 17:02:28
+@@ -35,7 +35,8 @@
+     #[cfg(any(
+         target_os = "aix",
+         target_os = "haiku",
+-        target_os = "ios",
++        target_os = "aros",
++                target_os = "ios",
+         target_os = "macos",
+         target_os = "tvos",
+         target_os = "visionos",
+diff -ruN -x .cargo-ok -x .cargo_vcs_info.json -x .git -x target -x *.orig mio-1.2.5.orig/src/sys/unix/selector/poll.rs mio-1.2.5/src/sys/unix/selector/poll.rs
+--- mio-1.2.5.orig/src/sys/unix/selector/poll.rs	2006-07-24 03:21:28
++++ mio-1.2.5/src/sys/unix/selector/poll.rs	2026-12-14 17:02:28
+@@ -218,7 +218,13 @@
+ 
+             // Perform the poll.
+             trace!("Polling on {:?}", &fds);
++            #[cfg(not(target_os = "aros"))]
+             let num_events = poll(&mut fds.poll_fds, timeout)?;
++            // The waker is an exec signal, not a descriptor.
++            #[cfg(target_os = "aros")]
++            let num_events = self
++                .notify_waker
++                .poll(raw_fds(&mut fds.poll_fds), poll_timeout(timeout))?;
+             trace!("Poll finished: {:?}", &fds);
+ 
+             if num_events == 0 {
+@@ -514,7 +520,28 @@
+     kind
+ }
+ 
++#[cfg(target_os = "aros")]
++fn raw_fds(fds: &mut [PollFd]) -> &mut [libc::pollfd] {
++    // PollFd is repr(transparent).
++    unsafe { &mut *(fds as *mut [PollFd] as *mut [libc::pollfd]) }
++}
++
++/// The timeout in milliseconds, rounded up; -1 for none.
++#[cfg(target_os = "aros")]
++fn poll_timeout(timeout: Option<Duration>) -> libc::c_int {
++    timeout
++        .map(|to| {
++            let to_ms = to
++                .checked_add(Duration::from_nanos(999_999))
++                .unwrap_or(to)
++                .as_millis();
++            cmp::min(libc::c_int::MAX as u128, to_ms) as libc::c_int
++        })
++        .unwrap_or(-1)
++}
++
+ /// Helper function to call poll.
++#[cfg(not(target_os = "aros"))]
+ fn poll(fds: &mut [PollFd], timeout: Option<Duration>) -> io::Result<usize> {
+     loop {
+         // A bug in kernels < 2.6.37 makes timeouts larger than LONG_MAX / CONFIG_HZ
+diff -ruN -x .cargo-ok -x .cargo_vcs_info.json -x .git -x target -x *.orig mio-1.2.5.orig/src/sys/unix/tcp.rs mio-1.2.5/src/sys/unix/tcp.rs
+--- mio-1.2.5.orig/src/sys/unix/tcp.rs	2006-07-24 03:21:28
++++ mio-1.2.5/src/sys/unix/tcp.rs	2026-12-14 17:02:28
+@@ -94,6 +94,7 @@
+         target_os = "aix",
+         target_os = "emscripten",
+         target_os = "haiku",
++        target_os = "aros",
+         target_os = "ios",
+         target_os = "macos",
+         target_os = "redox",
+diff -ruN -x .cargo-ok -x .cargo_vcs_info.json -x .git -x target -x *.orig mio-1.2.5.orig/src/sys/unix/uds/listener.rs mio-1.2.5/src/sys/unix/uds/listener.rs
+--- mio-1.2.5.orig/src/sys/unix/uds/listener.rs	2006-07-24 03:21:28
++++ mio-1.2.5/src/sys/unix/uds/listener.rs	2026-12-14 17:02:28
+@@ -66,6 +66,7 @@
+         target_os = "aix",
+         target_os = "emscripten",
+         target_os = "haiku",
++        target_os = "aros",
+         target_os = "ios",
+         target_os = "macos",
+         target_os = "netbsd",
+@@ -97,6 +98,7 @@
+         target_os = "aix",
+         target_os = "emscripten",
+         target_os = "haiku",
++        target_os = "aros",
+         target_os = "ios",
+         target_os = "macos",
+         target_os = "netbsd",
+diff -ruN -x .cargo-ok -x .cargo_vcs_info.json -x .git -x target -x *.orig mio-1.2.5.orig/src/sys/unix/uds/mod.rs mio-1.2.5/src/sys/unix/uds/mod.rs
+--- mio-1.2.5.orig/src/sys/unix/uds/mod.rs	2006-07-24 03:21:28
++++ mio-1.2.5/src/sys/unix/uds/mod.rs	2026-12-14 17:02:28
+@@ -93,6 +93,7 @@
+     #[cfg(not(any(
+         target_os = "aix",
+         target_os = "haiku",
++        target_os = "aros",
+         target_os = "ios",
+         target_os = "macos",
+         target_os = "nto",
+@@ -118,7 +119,8 @@
+     #[cfg(any(
+         target_os = "aix",
+         target_os = "haiku",
+-        target_os = "ios",
++        target_os = "aros",
++                target_os = "ios",
+         target_os = "macos",
+         target_os = "nto",
+         target_os = "tvos",
+diff -ruN -x .cargo-ok -x .cargo_vcs_info.json -x .git -x target -x *.orig mio-1.2.5.orig/src/sys/unix/waker/aros.rs mio-1.2.5/src/sys/unix/waker/aros.rs
+--- mio-1.2.5.orig/src/sys/unix/waker/aros.rs	1970-01-01 01:00:00
++++ mio-1.2.5/src/sys/unix/waker/aros.rs	2026-12-14 17:02:28
+@@ -0,0 +1,114 @@
++//! Waker for the `poll(2)` selector on AROS.
++//!
++//! std's `poll()` reports pipes as always ready, so a pipe waker would make
++//! the selector spin. This one is a flag plus an exec signal to the thread
++//! blocked in std's `poll_signals()` (`WaitSelect()` with a signal mask).
++
++use std::ffi::c_void;
++use std::io;
++use std::os::fd::RawFd;
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::Mutex;
++use std::time::{Duration, Instant};
++
++extern "C" {
++    static SysBase: *mut c_void;
++    fn poll_signals(
++        fds: *mut libc::pollfd,
++        nfds: libc::nfds_t,
++        timeout: libc::c_int,
++        sigmask: *mut u32,
++    ) -> libc::c_int;
++}
++
++/// Calls exec function `lvo` with the base as the last argument.
++macro_rules! exec {
++    ($lvo:expr, fn($($ty:ty),*) -> $ret:ty, $($arg:expr),*) => {{
++        let base = SysBase;
++        let f: unsafe extern "C" fn($($ty,)* *mut c_void) -> $ret =
++            std::mem::transmute(*(base as *const *const c_void).offset(-$lvo));
++        f($($arg,)* base)
++    }};
++}
++
++thread_local! {
++    // This thread's wake-up signal (0 if none was free).
++    static SIGNAL: u32 = unsafe {
++        // AllocSignal(-1), LVO 55
++        let bit = exec!(55, fn(i32) -> i8, -1);
++        if bit < 0 { 0 } else { 1 << bit }
++    };
++}
++
++#[derive(Debug)]
++pub(crate) struct Waker {
++    woken: AtomicBool,
++    /// The task blocked in `poll()` and its signal.
++    waiter: Mutex<Option<(usize, u32)>>,
++}
++
++impl Waker {
++    pub(crate) fn new_unregistered() -> io::Result<Waker> {
++        // poll_signals() only waits without sockets once the TCP/IP stack is
++        // in use; a socket opens the program's bsdsocket base.
++        let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_DGRAM, 0) };
++        if fd >= 0 {
++            unsafe { libc::close(fd) };
++        }
++        Ok(Waker {
++            woken: AtomicBool::new(false),
++            waiter: Mutex::new(None),
++        })
++    }
++
++    pub(crate) fn wake(&self) -> io::Result<()> {
++        self.woken.store(true, Ordering::SeqCst);
++        if let Some((task, mask)) = *self.waiter.lock().unwrap() {
++            // Signal(), LVO 54
++            unsafe { exec!(54, fn(usize, u32) -> (), task, mask) };
++        }
++        Ok(())
++    }
++
++    pub(crate) fn fd(&self) -> Option<RawFd> {
++        None
++    }
++
++    pub(crate) fn woken(&self) -> bool {
++        self.woken.load(Ordering::SeqCst)
++    }
++
++    pub(crate) fn ack_and_reset(&self) {
++        self.woken.store(false, Ordering::SeqCst);
++    }
++
++    /// `poll()` that also returns on `wake()`; a wake counts as one event.
++    pub(crate) fn poll(&self, fds: &mut [libc::pollfd], timeout: libc::c_int) -> io::Result<usize> {
++        let mask = SIGNAL.with(|s| *s);
++        // FindTask(NULL), LVO 49
++        let task = unsafe { exec!(49, fn(*const u8) -> usize, std::ptr::null()) };
++        *self.waiter.lock().unwrap() = Some((task, mask));
++        let timeout = if self.woken() { 0 } else { timeout };
++        let mut sigs = mask;
++        let res = unsafe {
++            poll_signals(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout, &mut sigs)
++        };
++        let err = io::Error::last_os_error();
++        *self.waiter.lock().unwrap() = None;
++
++        let n = if res >= 0 {
++            res as usize
++        } else if err.raw_os_error() == Some(libc::ENOSYS) {
++            // No TCP/IP stack: nap until woken or timed out.
++            let start = Instant::now();
++            let limit = (timeout >= 0).then(|| Duration::from_millis(timeout as u64));
++            while !self.woken() && limit.map_or(true, |l| start.elapsed() < l) {
++                std::thread::sleep(Duration::from_millis(10));
++            }
++            0
++        } else {
++            return Err(err);
++        };
++        Ok(n + self.woken() as usize)
++    }
++}

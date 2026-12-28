@@ -1,0 +1,37 @@
+--- a/src/targets.rs
++++ b/src/targets.rs
+@@ -716,6 +716,8 @@
+     Fuchsia,
+     Haiku,
+     Hermit,
++    /// AROS Research Operating System, native (`aarch64-unknown-aros`).
++    Aros,
+     Horizon,
+     Hurd,
+     Illumos,
+@@ -782,6 +784,7 @@
+             Fuchsia => Cow::Borrowed("fuchsia"),
+             Haiku => Cow::Borrowed("haiku"),
+             Hermit => Cow::Borrowed("hermit"),
++            Aros => Cow::Borrowed("aros"),
+             Horizon => Cow::Borrowed("horizon"),
+             Hurd => Cow::Borrowed("hurd"),
+             Illumos => Cow::Borrowed("illumos"),
+@@ -1635,6 +1638,7 @@
+             "fuchsia" => Fuchsia,
+             "haiku" => Haiku,
+             "hermit" => Hermit,
++            "aros" => Aros,
+             "horizon" => Horizon,
+             "hurd" => Hurd,
+             "illumos" => Illumos,
+--- a/src/triple.rs
++++ b/src/triple.rs
+@@ -126,6 +126,7 @@
+                 _ => CallingConvention::SystemV,
+             },
+             OperatingSystem::Aix
++            | OperatingSystem::Aros
+             | OperatingSystem::Bitrig
+             | OperatingSystem::Cloudabi
+             | OperatingSystem::Dragonfly

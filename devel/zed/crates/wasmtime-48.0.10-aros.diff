@@ -1,0 +1,65 @@
+--- a/build.rs
++++ b/build.rs
+@@ -36,7 +36,13 @@
+         _ => false,
+     };
+ 
++    // AROS delivers no synchronous signals for faults (no SIGSEGV with a
++    // ucontext): wasm traps are caught by explicit checks there, which the
++    // configuration then selects by default (`signals_based_traps(false)`,
++    // no guard regions).
++    let aros = std::env::var("CARGO_CFG_TARGET_OS").unwrap() == "aros";
+     let has_native_signals = !miri
++        && !aros
+         && (supported_os || cfg!(feature = "custom-native-signals"))
+         && has_host_compiler_backend
+         && !is_buggy_s390x_qemu_emulation();
+--- a/src/runtime/vm/sys/unix/mmap.rs
++++ b/src/runtime/vm/sys/unix/mmap.rs
+@@ -62,7 +62,12 @@
+             rustix::mm::mmap_anonymous(
+                 ptr::null_mut(),
+                 size.byte_count(),
+-                rustix::mm::ProtFlags::empty(),
++                // Mainline AROS cannot reserve: the memory is there at once
++                if cfg!(target_os = "aros") {
++                    rustix::mm::ProtFlags::READ | rustix::mm::ProtFlags::WRITE
++                } else {
++                    rustix::mm::ProtFlags::empty()
++                },
+                 // Astute readers might be wondering why a function called "reserve" passes in a
+                 // NORESERVE flag. That's because "reserve" in this context means one of two
+                 // different things.
+@@ -152,6 +157,19 @@
+                  code memory, otherwise it's unknown how to do icache \
+                  management"
+             );
++        }
++
++        // clear_cache() below only invalidates the instruction cache; Linux
++        // cleans the data cache in mprotect(), AROS has to do it here.
++        #[cfg(all(target_os = "aros", target_arch = "aarch64"))]
++        unsafe {
++            let end = base as usize + len;
++            let mut line = base as usize & !63;
++            while line < end {
++                core::arch::asm!("dc cvau, {}", in(reg) line);
++                line += 64;
++            }
++            core::arch::asm!("dsb ish");
+         }
+ 
+         // Clear the newly allocated code from cache if the processor requires
+--- a/src/runtime/vm/sys/unix/unwind.rs
++++ b/src/runtime/vm/sys/unix/unwind.rs
+@@ -17,7 +17,9 @@
+     // to do nothing which won't break any tests it just means that
+     // runtime-generated backtraces won't have the same level of fidelity they
+     // do on other targets.
+-    target_arch = "arm" => {
++    // AROS links no unwinder (programs are built with panic=abort), so
++    // there is no frame registry to give the JIT code's unwind tables to.
++    any(target_arch = "arm", target_os = "aros") => {
+         unsafe extern "C" fn __register_frame(_: *const u8) {}
+         unsafe extern "C" fn __deregister_frame(_: *const u8) {}
+         unsafe extern "C" fn wasmtime_using_libunwind() -> bool {
